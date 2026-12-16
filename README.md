@@ -15,7 +15,7 @@
 把下面这句话复制给 Codex、Claude Code、Cursor 或 Antigravity。
 
 ```text
-请从 https://github.com/Esperic/sjtu-course-review.git 安装这个 Skill，按 README 自动补齐依赖并试编译中文 PDF，需要时引导我扫码登录交大课堂。
+请从 https://github.com/Esperic/sjtu-course-review.git 安装这个 Skill，按 README 自动补齐依赖并试编译中文 PDF，需要时引导我扫码登录canvas。
 ```
 
 首次登录需要本人扫码。安装器会检查已有依赖，缺什么补什么，并用包含中文、公式、表格和图片的讲义试编译。首次安装 LaTeX 可能需要较多下载空间和管理员权限。暂时装不了也能先用 Markdown。
