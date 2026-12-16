@@ -1,0 +1,35 @@
+{
+  "陈瑞球楼430": {
+    "mode": "fixed_single_board",
+    "right_roi": [0.52, 0.15, 0.93, 0.75],
+    "left_roi": null,
+    "probe_interval_sec": 300,
+    "notes": "Fixed wide view-1 camera: left half projector screen, right half single green chalkboard; view 5 is pure projector feed."
+  },
+  "陈瑞球楼310": {
+    "mode": "fixed_double_decker",
+    "right_roi": [0.492, 0.005, 0.902, 0.595],
+    "left_roi": [0.085, 0.015, 0.488, 0.590],
+    "upper_split": 0.48,
+    "probe_interval_sec": 210,
+    "notes": "Fixed 1920x1080 view-1 camera: right double-decker green chalkboard (tracked independently upper/lower) + checks if left projector screen is raised."
+  },
+  "上院215": {
+    "mode": "auto_tracking_dual",
+    "wide_left_roi": [0.022, 0.258, 0.276, 0.706],
+    "wide_right_roi": [0.730, 0.258, 0.978, 0.706],
+    "wide_top_roi": [0.30, 0.00, 0.70, 0.10],
+    "zoom_left_roi": [0.00, 0.00, 0.60, 0.78],
+    "zoom_right_roi": [0.40, 0.00, 1.00, 0.78],
+    "probe_interval_sec": 240,
+    "notes": "Auto-tracking view-1 camera with 3 states: WIDE (both left & right double-decker boards), ZOOM_L, ZOOM_R; automatic gap-fill when zoomed."
+  },
+  "_default": {
+    "mode": "fixed_double_decker",
+    "right_roi": [0.49, 0.02, 0.92, 0.68],
+    "left_roi": [0.08, 0.02, 0.49, 0.65],
+    "upper_split": 0.48,
+    "probe_interval_sec": 240,
+    "notes": "Fallback profile for uncalibrated rooms. Run `align_and_capture.py probe` first on a new classroom to inspect the 10% calibration grid and save exact ROIs to `_cache/course_config.json` under `camera_profile`."
+  }
+}
