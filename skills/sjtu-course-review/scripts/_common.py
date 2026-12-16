@@ -311,11 +311,21 @@ def render_dashboard(course_dir: str | Path) -> Path:
         "",
         "---",
         "",
-        "## 三、下一步建议与跨对话续接",
+        "## 三、下一步建议与跨对话 / 跨模型接力",
         "",
         f"- **当前推荐动作**：{next_hint}",
-        f"- **换新对话无缝续接**：直接对 AI 说：`继续《{course_name}》的课程复习流程（目录：{ly.root}）`，AI 会自动读取本页与 `_cache/state.json`，按需继续。",
+        f"- **同模型换新对话续接**：直接对 AI 说：`继续《{course_name}》的课程复习流程（目录：{ly.root}）`，AI 会自动读取本页与 `_cache/state.json`，按需继续。",
     ])
+    if report["ok"] and raw_count > 0:
+        lines.append(
+            f"- **阶段三跨模型接力指令（跳过 Step 0–3，直接用强模型开新对话复制发送）**："
+            f"`《{course_name}》的前三步底稿已全部核验落盘（目录：{ly.root}），跳过 Step 0–3，直接按 sjtu-course-review 接力生成全课考纲与分章终极复习讲义（或改为：只写第 X 章讲义），编译前必过 check-handout。`"
+        )
+    elif cleaned_count >= raw_count and raw_count > 0 and note_count == 0:
+        lines.append(
+            f"- **阶段二建底稿库指令（推荐轻量模型接力跑 Step 3）**："
+            f"`《{course_name}》的 Step 0–2 资料已就绪（目录：{ly.root}），请先用轻量模型把全部课次的 Step 3 逐节底稿跑完并通过 check-coverage 落盘，先不写讲义。`"
+        )
     stale = load_json(ly.slices_dir / "stale_chapters.json", [])
     unchecked = [p.name.split("_")[0] for p in ly.slices_dir.glob("Ch*_checklist.md")
                  if re.search(r"^- \[ \] ", p.read_text(encoding="utf-8"), re.M)]

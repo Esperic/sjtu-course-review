@@ -20,15 +20,17 @@
 3. **一次过门禁，杜绝返工死循环**：Step 3 一次按 12 KB+ 与板书 LaTeX 标准写到位，Step 5 编译前先跑 0-Token `check-handout` 扫清全部结构与黑底图问题，彻底消灭 `repair.py`/`refine.py`/`print.py` 和多轮重写。
 4. **单轮视觉 QA**：PDF 编译后只做 **1 轮** 3×2 预览抽查（优先 Tier 1 轻量视觉，严禁用旗舰模型反复审图 5–6 轮）。
 
-## 3. 跨模型接力方案（Cross-Model Relay — 省 80%+ 旗舰额度！）
+## 3. 三阶段分工与跨模型接力方案（省 80%+ 旗舰额度！）
 
-因为本 Skill 的全部中间产物（`cleaned/`、`frames/`、`period_notes/*_lossless.md`、`highlights.jsonl`、`ChXX_checklist.md`）均以纯文本 Markdown/JSON 落盘在课程目录 `D` 中，**天然支持在不同 AI 宿主/模型间无缝接力**：
+因为本 Skill 的全部中间产物（`cleaned/`、`frames/`、`period_notes/*_lossless.md`、`highlights.jsonl`、`ChXX_checklist.md`）均以纯文本 Markdown/JSON 落盘在课程目录 `D` 中，用户可随时按 **3 个独立阶段**拆分执行，或在不同 AI 宿主/模型间无缝接力（与「试做一章」只跑单章几节课互不冲突）：
 
-| 阶段 | 推荐执行模型 | 额度消耗特征 | 落盘交接产物 |
-|---|---|---|---|
-| **Step 0–2（采集/预处理/截帧）** | 本地 0-Token 脚本 | **0%** | `cleaned/`, `ppt_sheets/`, `frames/` |
-| **Step 3（逐节 20–40 KB 底稿 + `check-coverage`）** | 廉价/高配额轻量模型（如 **Gemini Flash**） | 重体力活全由轻量模型承担 | `period_notes/*_lossless.md`（均通过 `check-coverage`） |
-| **Step 4–6（全局考纲 + 单章教材级讲义 + PDF）** | **GPT / Codex / Pro 旗舰模型**（开干净新对话直接接手！） | 仅消费 **~3%–5% / 章** | `01_总览与考纲/`, `02_终极复习讲义/ChXX_*.{md,pdf}` |
+| 可选阶段模式 | 包含步骤 | 推荐执行模型 | 额度消耗与停止点 | 落盘交接产物 |
+|---|---|---|---|---|
+| **阶段一：仅准备资料** | Step 0–2（采集/预处理/截帧对齐） | 本地 0-Token 脚本 | **0%**；完成后即停，不调模型 | `cleaned/`, `ppt_sheets/`, `frames/`, `alignment/` |
+| **阶段二：全课建底稿库** | Step 0–3（全学期逐节 20–40 KB 底稿 + `check-coverage` + `audit index`） | 廉价/高配额轻量模型（如 **Gemini Flash**） | 重体力活全由轻量模型承担；全部底稿过门禁后即停，不写讲义 | `period_notes/*_lossless.md`, `slices/highlights.jsonl`, `DASHBOARD.md` |
+| **阶段三：接力写考纲与讲义** | Step 4–6（全课考纲 + 分章教材级讲义 + PDF）或仅单章 Step 5–6 | **GPT / Codex / Pro 旗舰模型**（开干净新对话直接接手！） | 跳过 Step 0–3；`estimate --task full` 会自动只估剩余 Step 4–6（约 **~3%–5% / 章**） | `01_总览与考纲/`, `02_终极复习讲义/ChXX_*.{md,pdf}` |
 
-**接力操作**：在轻量模型跑完 Step 3 并通过 `check-coverage` 后，直接在 GPT/Codex 中开一个新对话发一句话：
-> 「课程目录 `<D>` 的第 X 章单节底稿已全部核验落盘（跳过 Step 0–3），请严格按 `sjtu-course-review` 的 `stage5_handout_spec.md` 直接生成本章终极复习讲义（MD + PDF），编译前必过 `check-handout`。」
+**推荐整学期接力操作**：
+1. 在轻量模型里说：「用 `sjtu-course-review` 先把《课程名》整学期所有课的前三步（Step 0–3）跑完并过 `check-coverage` 落盘，先不写讲义。」
+2. 跑完后直接复制 `DASHBOARD.md` 里自动生成的接力指令，切到 GPT/Codex/Pro 开一个**干净的新对话**发出去：
+   > 「课程目录 `<D>` 的前三步底稿已全部核验落盘（跳过 Step 0–3），请严格按 `sjtu-course-review` 的 `stage4_summary_spec.md` 与 `stage5_handout_spec.md` 接力生成全课考纲与分章终极复习讲义（或：只写第 X 章讲义），编译前必过 `check-handout`。」

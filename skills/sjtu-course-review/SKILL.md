@@ -18,12 +18,17 @@ description: 整理上海交通大学 SJTU Canvas、交大课堂回放、PPT、�
 5. **白底学术美学 & 禁写魔改排版脚本**：严禁把黑底粉笔照片直接贴进白底 PDF（应转写清晰 LaTeX，只裁白底 PPT/课本矢量图）；直接用 `R pdf` 编译，严禁另写 `print.py` 强插 `\clearpage`；编译前必过 `R audit check-handout`，编译后只做 **1 轮** 3×2 预览抽查。
 6. **正式目录落盘**：正式索引、底稿、讲义与配图统一保存在正式课程目录 `D` 下，禁止把正式中间产物孤立留在 `/tmp`。
 
-## 按意图选择最短流程
+## 按意图选择最短流程（含三阶段分工与跨模型接力）
 
+整学期整理支持「一条龙」也支持**三阶段独立运行 / 跨模型接力**；**「试做一章」则始终保留只关注该章那几节课的轻量范围**，互不混淆：
+
+- **阶段一：仅准备资料（Step 0–2，0 Token）** 用户要求“先拉资料/预处理/只跑 Step 0–2/先不调模型”时，仅执行 `init sync`、`preprocess`、`capture` 并刷新 `DASHBOARD.md` 后**立即停止**，不调用大模型。
+- **阶段二：先跑完全课前三步建底稿库（Step 0–3，停在写讲义前）** 用户要求“先把所有课的前三步跑完/先建好整学期底稿库再写讲义/只跑 Step 0–3”时，按完整流程跑完指定范围（默认全学期）的 Step 0–2、1 节 = 1 独立 Worker 的 Step 3 提取、`check-coverage` 与 `audit index`，刷新 `DASHBOARD.md` 并给出阶段三接力指令后**明确停止**，不启动 Step 4 考纲综合与 Step 5 讲义编写。
+- **阶段三：接力综合与写讲义（跳过 Step 0–3，仅跑 Step 4–6 或单章 Step 5–6）** 用户指定已有课程目录要求“跳过前三步直接接力写考纲/讲义”或“只接力写第 X 章”时，先读 `DASHBOARD.md` 并核查底稿状态（若有缺口或偏瘦底稿先报告，不擅自重跑全课 Step 0–3），直接复用已落盘底稿执行 Step 4 考纲综合和/或 Step 5–6 分章讲义 + PDF。
+- **试做一章（轻量样板，保留只聚焦该章几节课）** **不拉整学期、不做全学期 Step 0–3，也不跑全学期综合**；先用课件目录、已有映射和授课进度定位该章对应的那几节课（优先复用已有 ≥12 KB 合格底稿），仅对这几节课跑 `--dates` 范围的采集/提取与 `check-coverage --dates`，再按 `references/stage5_handout_spec.md`（必含 PPT 骨架核对与 `check-handout`）生成 `ChXX_试用版.md` 与 PDF 后停止。
 - **本地查询** 直接 `R query --course-dir D --scope index -q "关键词" --limit 8`。无索引或底稿变化先 `R audit index --course-dir D`。旧稿待核，务必用 `--scope raw` 和相邻句核实，结果截断时扩大范围。点名用 `--roll-call`。无需登录。
 - **仅估算** 走下方预算步骤，已有数据不做网络请求。
-- **试做一章** 优先选 1 周（2–3 节）适中章节；若用户指定大章则按完整课次逐节隔离提取（**已有 ≥12 KB 合格底稿优先复用**）。完成 `check-coverage --dates` 后，按 `references/stage5_handout_spec.md`（必过 `check-handout`）直接生成 `ChXX_试用版.md` 与 PDF 后停止，不启动全学期综合。
-- **续跑 / 跨模型接力** 读 `DASHBOARD.md`，复用已通过核验的单节底稿，仅补剩余步骤（低额度时推荐用廉价轻量模型跑 Step 0–3 落盘，主模型开干净新对话只跑 Step 5，详见 `references/model_routing.md`）。不要将全部 state、字幕或底稿贴进主对话。
+- **续跑** 读 `DASHBOARD.md`，运行检查并按差异补齐。不要将全部 state、字幕或底稿贴进主对话。
 - **指定日期补课** 同步、采集、`build-period-bundle` 和 `check-coverage` 都传 `--dates YYYY-MM-DD`，只完成指定单节，给出简明补学内容。无需全课核验。
 - **快速筛查考点** 用户明确只需快速扫描时，用预处理的 `signals/exam_signals_all.md` 和公告，回查相关完整段落，标“候选筛查，可能漏隐含提示”。要求全面时完整阅读每节，复用已核底稿，只做考纲，省去讲义及 PDF。
 - **更新** 同步后只处理变更的材料和缺口。复习课、公告或 `extra_materials` 更新要回查早期章节。先更新考纲，再增量修订受影响章节。
@@ -38,7 +43,7 @@ description: 整理上海交通大学 SJTU Canvas、交大课堂回放、PPT、�
 1. 新课先 `R preflight`，缺 `sjtu-canvas` 时按 README 安装，需登录用 `sjtu-canvas login`，不读取凭证。离线任务按需 `R preflight --offline`。用 `R init list-courses -q 课程名` 选课，只有匹配不唯一时询问。网络仅用于采集。
 2. `R init sync --canvas-id CID --classroom-id RCID [--term-start YYYY-MM-DD] [--dates ...]`。已有课用 `--course-dir D`。校历不明就注明推算。检查导出失败和未支持的附件。
 3. `R preprocess --course-dir D` 生成 `§` 字幕、候选窗口、PDF 图文（自动识别 PUA 及传统 LaTeX Beamer Type1 字体乱码）和 DOCX。已预处理且原材料无变化时跳过。只做字幕可加 `--no-sheets`。
-4. **大任务先向用户报用量，随后自动执行。** 整学期整理、考点汇总、批量补课、写章及增量续跑都适用。取得所需索引后，在批量调用模型前运行 `R estimate --course-dir D --task full`，按实际范围替换 `full` 为 `extract`、`quick`、`exam`、`summary` 或 `chapter`。用 `--dates` 限定日期、`--chapters N` 指定本次章数。已做过总预算且范围未变时，分批执行无需反复报数。
+4. **大任务先向用户报用量，随后自动执行。** 整学期整理、考点汇总、批量补课、写章及增量续跑都适用。取得所需索引后，在批量调用模型前运行 `R estimate --course-dir D --task full`，按实际范围替换 `full` 为 `extract`（阶段二建底稿库）、`quick`、`exam`、`summary` 或 `chapter`（阶段三接力时若 Step 3 已全部通过，`--task full` 会自动只估算剩余 Step 4–6）。用 `--dates` 限定日期、`--chapters N` 指定本次章数。已做过总预算且范围未变时，分批执行无需反复报数。
    - Codex 默认加 `--codex-session`，仅读当前线程用量元数据。其他宿主优先复用同套餐、模型及窗口的有效样本。多模型按阶段分别估算，详见 `references/model_routing.md`。
    - 在对话中输出本次范围、新增 Token 区间、有依据的整窗占比和已知剩余额度。样本不足只报 Token。估算暂不可用时简述原因，继续可执行的任务，不要求用户先校准。
    - 报完立即继续，不等待预算确认，不把全量任务缩成样板。用户明确只估算、要求先确认或设置了预算上限时遵循其要求。不得自动开启额外付费。
@@ -46,8 +51,8 @@ description: 整理上海交通大学 SJTU Canvas、交大课堂回放、PPT、�
 
 ## 提取、综合、交付
 
-- 阅读 `references/model_routing.md` 和 `references/stage3_extraction_spec.md`。用 `R audit build-period-bundle --course-dir D --pending --save [--dates ...] [--ppt-tags ...] [--garbled-only]`，仅按 **1 节 = 1 独立 Worker** 分发 `slices/batch.json` 列出的本批输入，已通过核验的课次不重跑。写完运行 `R audit check-coverage --course-dir D [--dates ...]`。凡触发 `底稿过薄` / `段落跨度过粗` / `板书未转写公式` 必须重提，不得凑字数敷衍；资料确实缺失时交付已核部分和明确缺口，不声称全覆盖。
-- **单章试用** 在所选日期完成 `check-coverage --dates` 后，仍须运行 PPT 骨架扫描（或 `slice-chapter --ppt-tags ... [--is-first-chapter]`），结合完整底稿、清晰 PPT 原文/2×2 拼图和作业原题，按 `references/stage5_handout_spec.md` 编写 `ChXX_试用版.md`（首章必含 `## 课程全景与备考总纲`，注明已查课次与考情暂定范围），通过 `R audit check-handout` 后编译 PDF 并做 1 轮预览检查。跳过全学期综合。扩展至全学期时复用底稿和试用稿。
+- 阅读 `references/model_routing.md` 和 `references/stage3_extraction_spec.md`。用 `R audit build-period-bundle --course-dir D --pending --save [--dates ...] [--ppt-tags ...] [--garbled-only]`，仅按 **1 节 = 1 独立 Worker** 分发 `slices/batch.json` 列出的本批输入，已通过核验的课次不重跑。写完运行 `R audit check-coverage --course-dir D [--dates ...]`。凡触发 `底稿过薄` / `段落跨度过粗` / `板书未转写公式` 必须重提，不得凑字数敷衍；资料确实缺失时交付已核部分和明确缺口，不声称全覆盖。**若用户选择了「阶段二：先跑完前三步建底稿库」，在 `check-coverage` 通过后运行 `R audit index` 与 `R audit refresh-dashboard`，输出 `DASHBOARD.md` 中的阶段三接力指令后即停止，不进入 Step 4/5。**
+- **单章试用（只聚焦该章几节课）** 仅在所选课次完成 `check-coverage --dates` 后，运行 PPT 骨架扫描（或 `slice-chapter --ppt-tags ... [--is-first-chapter]`），结合完整底稿、清晰 PPT 原文/2×2 拼图和作业原题，按 `references/stage5_handout_spec.md` 编写 `ChXX_试用版.md`（首章必含 `## 课程全景与备考总纲`，注明已查课次与考情暂定范围），通过 `R audit check-handout` 后编译 PDF 并做 1 轮预览检查。跳过全学期 Step 0–3 与全学期综合。扩展至全学期时复用底稿和试用稿。
 - 全学期核验通过再读 `references/stage4_summary_spec.md`，执行 `R audit slice-summary --course-dir D`。只要考纲到此结束。
 - 章节讲义使用 `references/stage5_handout_spec.md`，按 **1 章 = 1 独立上下文** 编写，必过 `R audit check-chapter` 与 `R audit check-handout` 后再 `R pdf` 编译。默认 Markdown + PDF，缺工具先给 Markdown。
 - 每批执行 `R audit refresh-dashboard --course-dir D`，仅返回成品路径、核验统计、尚存缺口及下一步。工作中断后按磁盘状态继续。
