@@ -41,15 +41,24 @@ def parse_sections(text):
     return sections, unknown
 
 
-def covered(text):
-    """Only timestamped timeline entries with an actual explanation count."""
-    result = set()
+def extract_timeline_spans(text):
+    """Extract (start, end) paragraph spans from timestamped timeline lines."""
+    spans = []
     for line in text.splitlines():
         match = re.search(r"\[§(\d{1,3})(?:\s*[-–~—至]\s*§?(\d{1,3}))?\s+\d+:\d{2}\]", line)
         if match and len(re.sub(r"\[.*?\]|[\W_\d]", "", line)) >= 4:
             start, end = int(match[1]), int(match[2] or match[1])
-            if 1 <= start <= end < start + 8:
-                result.update(range(start, end + 1))
+            if 1 <= start <= end <= start + 80:
+                spans.append((start, end))
+    return spans
+
+
+def covered(text):
+    """Only timestamped timeline entries with an actual explanation count."""
+    result = set()
+    for start, end in extract_timeline_spans(text):
+        if end < start + 8:
+            result.update(range(start, end + 1))
     return result
 
 
@@ -157,10 +166,50 @@ def inspect_period(ly, key, v, boards, alignment, extras):
         issues.append("考试表无可解析记录")
     for section in (1, 2, 3, 4, 6, 7):
         body = secs.get(section, "")
+        in_math = False
         for line in body.splitlines():
-            if line.strip() and not line.startswith(("- [", "### ", "本节无", "本节未", " ", "$$")):
-                issues.append(f"板块 {section} 存在未索引的行，请用 - [标签] 或缩进续行")
+            s = line.strip()
+            if s.startswith("$$"):
+                if s == "$$" or s.count("$$") == 1:
+                    in_math = not in_math
+                continue
+            if in_math or not s:
+                continue
+            if not (
+                line.startswith(("- [", "- ", "* ", "### ", "#### ", "> ", "|", "本节无", "本节未", " ", "\t"))
+                or re.match(r"^\d+[\.、]\s+", line)
+            ):
+                issues.append(f"板块 {section} 存在未格式化行，请用 - [标签]/列表/小标题/公式块/表格或缩进续行")
                 break
+    # Zero-loss anti-over-compression quality gates (enforced on real >=4,500-char lectures)
+    cleaned_chars = int(v.get("chars", 0))
+    if not cleaned_chars and Path(v.get("cleanedPath", "")).is_file():
+        cleaned_chars = len(Path(v["cleanedPath"]).read_text(encoding="utf-8", errors="ignore"))
+    if cleaned_chars >= 4500:
+        note_bytes = len(text.encode("utf-8"))
+        note_lines = len(text.splitlines())
+        min_bytes = min(12000, int(cleaned_chars * 0.95))
+        if note_bytes < min_bytes or note_lines < 110:
+            issues.append(
+                f"底稿过薄({note_bytes/1024:.1f}KB/{note_lines}行 < {min_bytes/1024:.1f}KB/110行)，"
+                f"疑似过度压缩，须按1节=1独立Worker补全定义、公式推导与口头细节"
+            )
+        spans = extract_timeline_spans(secs.get(1, ""))
+        if spans:
+            wide = [(a, b) for a, b in spans if (b - a + 1) > 6]
+            avg_span = sum(b - a + 1 for a, b in spans) / len(spans)
+            if len(wide) >= 2 or avg_span > 5.5:
+                issues.append(
+                    f"段落跨度过粗({len(wide)}条>6段,均值{avg_span:.1f})，须按逻辑块拆细(每条<=5段)并补全推导"
+                )
+        if boards:
+            sec4 = secs.get(4, "")
+            math_tokens = len(re.findall(r"\$[^$]+\$|\\\(|\\\[|\\\\", sec4))
+            if math_tokens < 2 and len(sec4) < 500:
+                issues.append(
+                    f"板书未转写公式({len(boards)}张图但板块4仅{len(sec4)}字/{math_tokens}个公式)，"
+                    f"禁止只写文件名，须逐版转写粉笔推导为LaTeX"
+                )
     errors, reviewed = validate_evidence(v, secs.get(5, ""))
     issues.extend(errors)
     for p in alignment.get("high_dwell_pages", []):
@@ -223,6 +272,8 @@ def fingerprint(data):
 def coverage(ly, dates=None):
     entries, problems = inventory(ly, dates)
     boards = load_json(ly.frames_dir / "boards_manifest.json", {}) or {}
+    if not boards and (ly.frames_dir / "weeks_1_10" / "boards_manifest.json").is_file():
+        boards = load_json(ly.frames_dir / "weeks_1_10" / "boards_manifest.json", {}) or {}
     align = load_json(ly.alignment_dir / "period_ppt_timeline.json", {}) or {}
     extras = load_json(ly.frames_dir / "extra_slides_manifest.json", {}) or {}
     report = dict(checked=0, passed=0, needs_patch=[], missing_notes=[], inventory_issues=problems,

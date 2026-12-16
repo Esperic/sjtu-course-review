@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "skills/sjtu-course-review/scripts"))
 from _common import CourseLayout, load_json, save_json_atomic
 from _review import coverage, parse_sections
+from audit_and_slice import extract_ppt_skeleton_items, is_text_garbled
 from estimate import codex_rates, project
 from preprocess_course import process_transcripts, TIGHT_EXAM_RE
 
@@ -177,3 +178,150 @@ class Review(unittest.TestCase):
         (self.ly.raw_transcripts / "2026-09-01-1.txt").write_text("示例 第 1 节\n录像 ID：1\n")
         self.preprocess()
         self.assertEqual(len(json.loads(self.cli("audit","build-period-bundle","--pending"))),1)
+
+    def test_overcompressed_note_and_blackboard_stub_rejected(self):
+        # Simulate a real 45-min lecture (>=4,500 chars, 16 paragraphs) with 1 blackboard photo
+        lines = ["随机过程 第 1 节", "录像 ID：99"]
+        for i in range(16):
+            t0, t1 = i * 160, i * 160 + 150
+            body = f"第{i+1}段详细讲解条件期望与全方差公式的核心性质及独立性假设，" + ("核心推导与直觉说明" * 35)
+            if i == 0:
+                body += "这个公式后面一定会考。"
+            lines.append(f"[{t0//3600:02d}:{(t0%3600)//60:02d}:{t0%60:02d}–{t1//3600:02d}:{(t1%3600)//60:02d}:{t1%60:02d}] {body}")
+        (self.ly.raw_transcripts / "2026-10-01-99.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        self.preprocess()
+        save_json_atomic(self.ly.frames_dir / "boards_manifest.json", {
+            "2026-10-01": [{"period": 1, "path": str(self.ly.frames_dir / "bb01.jpg")}]
+        })
+        digest = self.weeks["2026-10-01"][0]["digest"]
+        note_fp = self.ly.period_notes_dir / "2026-10-01_p01_lossless.md"
+        # 1) Thin stub with coarse spans (§01-§08, §09-§16) and 0-LaTeX blackboard stub -> MUST FAIL all 3 gates!
+        note_fp.write_text(f"""# 2026-10-01 第1节 digest={digest}
+## 1. 授课脉络
+- [§01–§08 00:00] 讲了条件期望和重期望
+- [§09–§16 21:20] 讲了全方差公式和应用
+## 2. 口头补充
+- [直觉] [§01 00:00] 条件期望是随机变量
+## 3. 例题
+- [例题] PPT 例1
+## 4. 板书
+- [板书] bb01.jpg，推导见例题。
+## 5. 考试与掌握要求
+| 编号 | 章节 | 主题 | 分类 | 优先级 | 引文 | 结论 |
+|---|---|---|---|---|---|---|
+| C01 | Ch01 | 全方差 | 必考 | 高 | 这个公式后面一定会考 | 必考核心公式 |
+## 6. 助教与作业
+本节无助教
+## 7. 勘误
+本节无勘误
+""", encoding="utf-8")
+        rep = coverage(self.ly, ["2026-10-01"])
+        self.assertFalse(rep["ok"])
+        joined = " ".join(rep["needs_patch"][0]["issues"])
+        self.assertIn("底稿过薄", joined)
+        self.assertIn("段落跨度过粗", joined)
+        self.assertIn("板书未转写公式", joined)
+
+        # 2) Rich >=12KB / >=110-line note with fine spans, multi-line $$ math & real LaTeX in Sec 4 -> MUST PASS!
+        fine_tl = []
+        for start in range(1, 17, 4):
+            end = min(16, start + 3)
+            mm = ((start - 1) * 160) // 60
+            ss = ((start - 1) * 160) % 60
+            fine_tl.append(f"- [§{start:02d}–§{end:02d} {mm:02d}:{ss:02d}] 细粒度推导条件期望与全方差子模块 [P{start:02d}]")
+            fine_tl.extend(["  - 展开步骤与条件边界详述：" + ("严谨数学说明与直觉分析。" * 4) for _ in range(22)])
+        rich_note = f"""# 2026-10-01 第1节 digest={digest}
+## 1. 授课脉络
+{chr(10).join(fine_tl)}
+  $$
+  E[E[X\\mid Y]] = E[X]
+  $$
+## 2. 口头补充
+- [直觉] [§01 00:00] 条件期望 $E[X\\mid Y]$ 是 $Y$ 的函数，不是常数。
+| 符号 | 含义 |
+|---|---|
+| $E[X\\mid Y]$ | 随机变量 |
+## 3. 例题
+### 例 1（随机项求和）
+- 完整推导与 Python 验算：
+$$
+\\operatorname{{Var}}(S_N) = \\sigma^2 E[N] + \\mu^2 \\operatorname{{Var}}(N)
+$$
+## 4. 板书
+- [板书] `bb01.jpg`（左板逐行推导全方差公式）：
+$$
+\\operatorname{{Var}}(X\\mid Y) = E[X^2\\mid Y] - (E[X\\mid Y])^2
+$$
+$$
+\\operatorname{{Var}}(X) = E[\\operatorname{{Var}}(X\\mid Y)] + \\operatorname{{Var}}(E[X\\mid Y])
+$$
+## 5. 考试与掌握要求
+| 编号 | 章节 | 主题 | 分类 | 优先级 | 引文 | 结论 |
+|---|---|---|---|---|---|---|
+| C01 | Ch01 | 全方差 | 必考 | 高 | 这个公式后面一定会考 | 必考核心公式 |
+## 6. 助教与作业
+本节无助教
+## 7. 勘误
+本节无勘误
+"""
+        note_fp.write_text(rich_note, encoding="utf-8")
+        rep2 = coverage(self.ly, ["2026-10-01"])
+        self.assertTrue(rep2["ok"], rep2)
+
+    def test_mojibake_skeleton_and_check_handout(self):
+        self.assertTrue(is_text_garbled("A^‘ÅL§ ½Â1µ ©Ù¼ê F(x) ‘ÅCþS Âñ5!4•½nÚ^‡Ï"))
+        self.assertFalse(is_text_garbled("定义1：设线性时不变连续系统 (A, B, C)，满足 x_dot = Ax + Bu，且 ±1 × 2 ÷ 3。"))
+
+        clean_ppt = self.ly.canvas_text / "clean_ch1.txt"
+        clean_ppt.write_text("--- [P01] ---\n定义1：概率空间三元组\n--- [P02] ---\n定理2：Borel-Cantelli 引理\n", encoding="utf-8")
+        self.assertEqual(len(extract_ppt_skeleton_items(clean_ppt)), 2)
+
+        moji_ppt = self.ly.canvas_text / "moji_ch1.txt"
+        moji_ppt.write_text("--- [P01] ---\nA^‘ÅL§ ½Â1µ ©Ù¼ê F(x) ‘ÅCþS Âñ5!4•½nÚ^‡Ï\n", encoding="utf-8")
+        moji_items = extract_ppt_skeleton_items(moji_ppt)
+        self.assertEqual(len(moji_items), 1)
+        self.assertIn("Type1 字体乱码", moji_items[0])
+
+        # Test check-handout gate (thin + missing Ch01 overview + dark image -> FAIL; rich + light image -> PASS)
+        from PIL import Image
+        assets = self.ly.chapters_dir / "assets"
+        assets.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (20, 20), (15, 15, 15)).save(assets / "dark.png")
+        Image.new("RGB", (20, 20), (245, 245, 245)).save(assets / "light.png")
+
+        bad_md = self.ly.chapters_dir / "Ch01_bad.md"
+        bad_md.write_text("# 第一章\n## 08 讲练补充\n![](assets/dark.png)\n", encoding="utf-8")
+        r_bad = subprocess.run(
+            [sys.executable, str(ROOT / "bin/sjtu-review"), "audit", "check-handout", str(bad_md), "--periods-count", "4", "--is-first-chapter"],
+            text=True, capture_output=True,
+        )
+        self.assertNotEqual(r_bad.returncode, 0)
+        bad_json = json.loads(r_bad.stdout)
+        self.assertFalse(bad_json["passed"])
+        self.assertTrue(any("HANDOUT TOO THIN" in e for e in bad_json["errors"]))
+        self.assertTrue(any("Dark/blackboard" in w for w in bad_json["warnings"]))
+
+        good_md = self.ly.chapters_dir / "Ch01_good.md"
+        good_body = "\n".join([
+            "# 第一章 概率论精要",
+            "## 课程全景与备考总纲",
+            "考核方式：平时 20% + 期末 80%。",
+            "## 本章定位与考情速览",
+            "## 一、概率空间与条件期望",
+            "### 1.1 严格定义与核心定理",
+            "$$E[E[X\\mid Y]] = E[X]$$",
+            "#### 例 1（随机项求和）",
+            "![](assets/light.png)",
+            ("完整教材级推导、直觉讲解、例题分析与作业验算内容。" * 420),
+            "## 考前 5 分钟速查卡与勘误溯源",
+            "速查表内容。",
+        ])
+        good_md.write_text(good_body, encoding="utf-8")
+        r_good = subprocess.run(
+            [sys.executable, str(ROOT / "bin/sjtu-review"), "audit", "check-handout", str(good_md), "--periods-count", "3", "--is-first-chapter"],
+            text=True, capture_output=True,
+        )
+        self.assertEqual(r_good.returncode, 0, r_good.stderr + r_good.stdout)
+        good_json = json.loads(r_good.stdout)
+        self.assertTrue(good_json["passed"])
+        self.assertEqual(good_json["warnings"], [])

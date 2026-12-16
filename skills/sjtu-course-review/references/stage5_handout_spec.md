@@ -1,86 +1,110 @@
-# Step 5 & 6 Specification: Ultimate Chapter Handouts (MD + Two-Tone PDF) & Exam Cheat Sheet
+# Step 5 & 6 规范：教材级分章终极复习讲义（MD + 淡雅双色 PDF）与考前一页纸
 
-> **Execution Tier**: **1 Chapter = 1 Isolated Tier-2 Subagent / Fresh Context** (NEVER write multiple chapters in the main orchestrator conversation!).
-> **Visual QA Tier**: **Tier 1 (Lightweight Vision)** inspects the 3×2 PDF preview contact sheets (or flagged pages on single-model hosts).
-> **Default Output**: Every chapter outputs **both** `02_终极复习讲义/ChXX_<章名>_终极复习讲义.md` **and** `02_终极复习讲义/ChXX_<章名>_终极复习讲义.pdf` (restrained two-tone scholarly print aesthetic).
+> **执行隔离**：**1 章 = 1 独立强模型上下文 / Subagent**（严禁在主控对话里连写多章，避免上下文污染）。
+> **默认交付**：每章同时产出 `02_终极复习讲义/ChXX_<章名>_终极复习讲义.md` 与淡雅双色学院风 `PDF`（缺 LaTeX 时先交 Markdown 并说明）。
 
 ---
 
-## 1. Step 5.1 — Generate Chapter Input Package & Coverage Checklist (0 Token)
+## 1. Step 5.1 — 零 Token 章节切片与 PPT 完整骨架清单
 
-Run before invoking the Chapter Subagent:
+无论完整学期还是**单章试用**，动笔前先运行章节打包与 PPT 知识骨架扫描：
 
 ```bash
 sjtu-review audit slice-chapter \
   --course-dir "<COURSE_DIR>" \
   --chapter "Ch01" \
-  --periods "2026-09-23_p11,2026-09-23_p12,2026-09-23_p13" \
-  --ppt-tags "ch0,ch1" \
+  --periods "2026-09-22_p11,2026-09-22_p12,2026-09-22_p13" \
+  --ppt-tags "lec01_prob_basics1,lec02_prob_basics2" \
   --assignments "Assignment1" \
   [--is-first-chapter]
 ```
 
-初读 ChXX_checklist.md、manifest 和全局考纲中本章及全课相关行（包括后续复习课与公告）。底稿、原图和作业按需精查。不要将全部单节底稿重复读入。旧版目录用 CLI 实际路径。
+**双轨阅读输入（确保绝对零漏点）**：
+1. 读 `ChXX_checklist.md`（含 `## 0.5 本章 PPT 完整知识骨架` 自动扫描出的全部定义/定理/性质/例题；若提示 `Type1 字体乱码`，必看对应标准 2×2 `ppt_sheets/<tag>/sheet_*.png`！）；
+2. 读本章全部已核单节底稿 `period_notes/*.md`（若 `checklist` 提示某底稿偏瘦 `< 12 KB`，必须先重提或逐页对照原 PPT 补全！）与全局考纲中本章/全课行（含后续复习课与公告）；
+3. 读配套作业原题（`assignments_all.md` 或 `canvas_text/*Assignment*`）。
 
-## 2. 适合自学的精炼讲义
+---
 
-- 第一章开篇用简短的课程全景与备考总纲介绍考核、规则、全课主线、先修与易错点。没有证据的内容标明未知或省略。
-- 按知识依赖组织章节。章首给出路线图与考情，分列“老师考试口径”和“学习优先级”。以最新经核验的考纲为准，不升级确定性，不把板书停留、必会或课堂跳过写成必考或不考。保留适用范围与冲突。
-- 每个难点先找到学生卡在哪里。教师讲法好就压缩保留提问、直觉或类比。AI 有更短、更准确的解释时可替换，并补足前提或反例，明确哪些是补充，不能伪造老师引文。普通知识点一句话讲清即可，不强行套模板。
-- 示例：读出 $1/(s+3)$ 的时间常数，先问“3 还是 1/3？”，分母常数项化成 1 即得 $T=1/3$。直觉是 T 越大响应越慢。AI 补充可用“一阶零初值阶跃经过一个 T 完成最终变化的约 63%”。
-- 正文只放最有代表性的讲练题和课堂独有方法。必要的长推导、完整作业解答、同类题放详细讲练附录或链接已有原题和底稿。用户要求全解时逐题给出，计算用 Python 验算。未核实的疑似笔误不能列为已确认。
-- 章末固定附 **考前 5 分钟速查卡与勘误溯源**，包括核心决策、条件和易错点。正文少放时间戳，章末按考点关联具体课次、时间和文件。
+## 2. Step 5.2 — 教材级循序渐进结构与 5 条不可突破红线
 
-### C. Essential Visual Integration (`crop_figure.py`)
-- 凡纯文字难以直观表达的地方——**核心概念示意图、物理模型、电路/方框图、几何直观图、例题/作业题干原图、关键黑板图**——必须从 `_pages/`、课本、DOCX 提取原图或黑板图中精准截取高清配图。
-- 始终通过 `sjtu-review crop --spec <plan.json> --verify-sheet /tmp/verify_chXX.png` 裁切（自动白边裁剪 + 透明 PNG 白底保护，永不出现黑底！），用视觉检查 `/tmp/verify_chXX.png` 确认无切字、无残留杂边后删除临时验证图。
-- Markdown 嵌入语法（兼容 GitHub Markdown 与 `build_chapter_pdf.py`）：
+### 必须严格遵循的讲义章节结构
+
+1. **【仅首章 `Ch01` 最前面强制要求】`## 课程全景与备考总纲（开篇必读）`**：
+   - **考核方式与成绩构成**：教学大纲口径 vs 老师课堂口头口径（差异如实注明）、作业/补交/重交规则；
+   - **考试定位与考情画像**：统考与否、往年难度/均分、题型与计算量、禁计算器/阶数上限/“一页纸”政策、踩点给分策略（单章试用未跑全学期时明确标注已查范围与待补项，严禁凭空编造）；
+   - **全学期知识主线（Mermaid `flowchart LR`）与开局必知重点**：参考教材、习题课安排、先修衔接。
+2. **每章开篇：`## 本章定位与考情速览`**：
+   - 4–5 节点 `flowchart LR` 本章知识脉络图；
+   - 简洁考情速览表（分列“老师考试口径”与“学习优先级”，严格忠于考纲，不擅自升级 `必考`/`不考`）。
+3. **正文主体：3–6 个逻辑严密的知识模块（`## 一、…` 到 `## 五、…`），模块下分递进小节（`### 1.1` → `### 1.2`）**：
+   - **严格渐进教学顺序**：每个核心概念/定理均按 **引入动机/物理直觉 → 严格数学定义/公式（`$$` 独立展示）→ 关键性质与对比表 → 老师独有口头点拨/反例/推导思路 → 讲练结合 `#### 例 N（题源：PPT Pxx / 作业 X 第 Y 题）` 完整分步精解 → 易错坑与边界条件** 展开；
+   - 讲练紧密嵌入对应小节（用 `#### 例 1（...）` 标题，PDF 编译器会自动渲染教材级例题横线 `\exheader`），作业重要原题同步嵌入对应知识点下并经 Python 验算；
+   - 明确区分教师原话与 AI 补充解释（不得伪造老师引文）；未核实的疑似笔误不得列为已确认勘误。
+4. **每章收尾：`## 考前 5 分钟速查卡与勘误溯源`**：
+   - 题型起手动作速查表（看到什么题型 → 第一步做什么 → 易错死穴）；
+   - 已核实原课件/教材勘误表；
+   - 原始素材溯源索引（按模块列出对应课次、时间戳与文件链接，正文保持干净少堆时间戳）。
+
+### 5 条不可突破的防翻车红线（踩中任一条即重改！）
+
+| # | 绝对禁止的反面写法 | 必须执行的正确写法 |
+|---|---|---|
+| **红线 1** | **倒置博客体**：一上来先堆“常见误区/为什么难”，把严格定义和公式藏在后面或直接省掉。 | **正向教材体**：动机 → 严格定义 → 直觉类比 → 定理推导 → `#### 例 N` 讲练 → 易错坑。 |
+| **红线 2** | **9 个碎小节 + 垃圾桶章节**（如把整章拆成 9 个 2 KB 小 `##` 外加 `## 08 讲练补充与原题疑点`）。 | **3–6 个大模块 + 递进 `###` 小节**，所有定理、对比表、例题与作业题全部归位到逻辑模块中，体量与课时匹配（通常 ≥ `课时数 × 4.5 KB`）。 |
+| **红线 3** | **把黑底粉笔照片直接贴进白底 PDF**（丑陋、模糊、打印浪费墨粉）。 | **黑板公式一律转写为清晰 LaTeX**；只用 `crop_figure.py` 裁切白底高清 PPT/课本/DOCX 矢量图、几何示意图、框图或题干原图。 |
+| **红线 4** | **另写 `print.py` 给每个 `##` 强加 `\clearpage` 魔改分页**，导致大量半页留白。 | 直接调用 `sjtu-review pdf` 官方模板，靠精炼公式换行与合理插图宽度自然流式排版。 |
+| **红线 5** | **跳过 `check-handout` 或在主模型做 5–6 轮反复审图微调**（暴耗额度）。 | 编译前先跑 0-Token `check-chapter` + `check-handout`；编译后只做 **1 轮** 3×2 预览抽查（优先轻量视觉）。 |
+
+---
+
+## 3. Step 5.3 — 高清配图裁切（`crop_figure.py`）与 Python 数学验算
+
+- **精准裁图**：凡纯文字难以直观表达的核心概念示意图、物理/几何模型、电路/方框图、分布曲线或例题题干图，从 `_pages/`、课本或 DOCX 提取原图用 `sjtu-review crop --spec <plan.json> --verify-sheet /tmp/verify_chXX.png` 裁切（自动白边裁剪 + 透明 PNG 白底保护），看 1 次验证拼图确认无切字后删除临时图。
+- **嵌入语法**（兼容 GitHub Markdown 与 `build_chapter_pdf.py`）：
   ```html
   <p align="center">
     <img src="assets/chXX/fig01_name.png" width="460" alt="简短说明"><br>
     <sub>图 1：通俗图注（说明看图要点）</sub>
   </p>
   ```
-
-### D. Mandatory Python Math Verification
-- 对本章所有计算例题、矩阵变换、特征值、概率/优化数值结果及未讲评作业解答，在沙盒内运行纯 Python 脚本（如 `fractions.Fraction`）逐题验算，核对计算结果和疑似 PPT/教材印刷勘误。
-
-### E. 编译前核对
-
-逐一比照清单和实际正文、附录或来源链接，确认后把对应 `- [ ]` 改为 `- [x]`，保留编号。重复项可映射到同一处。无关条目写明原因。禁止无审核批量勾选。运行 `sjtu-review audit check-chapter --course-dir D --chapter Ch01`。材料变化时先重切，复核新增项和冲突项。此命令核验清单状态与索引新鲜度，语义须由作者确认。
-
-## 3. Step 6 — Two-Tone Scholarly PDF Compilation & Lightweight Visual QA
-
-编译前确认安装时的 PDF 测试通过，环境变化时可运行 `sjtu-review preflight --offline --test-pdf`。无法编译时先交付 Markdown。缺 Poppler 或 Pillow 时省略 `--preview-dir`，注明无法检查预览。编译本身离线运行。
-
-```bash
-sjtu-review pdf \
-  "<COURSE_DIR>/02_终极复习讲义/ChXX_<章名>_终极复习讲义.md" \
-  --preview-dir "/tmp/chXX_preview"
-```
-
-1. **Check 0-Token Static Audit & Overfull `\hbox`**:
-   - Fix any missing image/link or unbalanced `$$`.
-   - For any `Overfull \hbox >= 8pt` (e.g., wide matrices/equations): wrap in `\begin{aligned}...\end{aligned}` or tighten table column phrasing; avoid raw `|` norms inside Markdown table cells (prefer `\lvert`/`\rvert`, `\lVert`/`\rVert`).
-2. **Lightweight Visual Page Check (Tier 1)**:
-   - Inspect affected or complex pages in `/tmp/chXX_preview/sheet_*.png` (3×2 contact sheets) to catch orphan headings, caption/figure splits across pages, cramped table columns, or clipping.
-   - Recompile until clean, then delete `/tmp/chXX_preview/`.
-3. **Refresh Dashboard & Return Concise Receipt**:
-   - Run `audit_and_slice.py refresh-dashboard --course-dir "<COURSE_DIR>"`.
-   - Subagent returns ONLY a short 5–8 line receipt (MD path, PDF path, page count, verified example/figure count, errata count) to the main orchestrator.
+- **Python 数学验算**：对本章所有计算例题、矩阵变换、特征值、积分、概率与未讲评作业解答，在沙盒运行纯 Python（`fractions.Fraction` / `math`）逐题验算，核实结果与疑似印刷勘误。
 
 ---
 
-## 4. Step 7 — Exam Cheat Sheet（「一页纸 / 速查卡」）Mode
+## 4. Step 5.4 → Step 6 — 零 Token 双门禁校验与淡雅双色 PDF 编译
 
-When the user asks for a **考前一页纸 / Cheat Sheet**:
-1. Extract ONLY each chapter's 「考前 5 分钟速查卡」 + `02_课程考情_三色考纲_做题捷径与勘误总表.md` high-priority formulas & traps (0 need to re-read full transcripts!).
-2. Write ultra-compact Markdown to `03_考前速查与一页纸/<课程代码>_考前一页纸速查卡.md` (short bullets, compact inline/display math, 2-col tables).
-3. Compile via:
+1. **清单核对（完整流程）**：逐一核对 `ChXX_checklist.md` 中每条索引与 PPT 骨架项，确认正文/附录均已覆盖后将 `- [ ]` 改为 `- [x]`（禁止无审核批量勾选），运行：
+   ```bash
+   sjtu-review audit check-chapter --course-dir "<COURSE_DIR>" --chapter "Ch01"
+   ```
+2. **讲义结构与美学硬门禁（所有模式必跑，含单章试用！）**：
+   ```bash
+   sjtu-review audit check-handout \
+     "<COURSE_DIR>/02_终极复习讲义/ChXX_<章名>_终极复习讲义.md" \
+     --periods-count <本章覆盖节数> [--is-first-chapter]
+   ```
+   凡报 `errors`（体量过薄、首章缺总纲、缺图、未闭合 `$$`）必须修完重测；认真处理所有 `warnings`（黑底图报警 `mean_lum < 105`、垃圾桶章节、缺 `#### 例 N`）。
+3. **编译淡雅双色学院风 PDF**（完全离线）：
    ```bash
    sjtu-review pdf \
-     "<COURSE_DIR>/03_考前速查与一页纸/<课程代码>_考前一页纸速查卡.md" \
-     --cheatsheet --cols 2 \
-     --preview-dir "/tmp/cheatsheet_preview"
+     "<COURSE_DIR>/02_终极复习讲义/ChXX_<章名>_终极复习讲义.md" \
+     --preview-dir "/tmp/chXX_preview"
    ```
-   (Use `--cols 3` for denser formula-heavy courses; inspect preview sheets to ensure it fits neatly on 1–2 A4 landscape pages front-and-back.)
+   - 修复所有 `Overfull \hbox >= 8pt`（在 Markdown 内用 `\begin{aligned}...\end{aligned}` 换行或收紧表头，表格内范数用 `\lvert`/`\rvert` 替代裸 `|`）。
+   - **仅做 1 轮** 3×2 预览抽查（`/tmp/chXX_preview/sheet_*.png`），检查孤立标题、图表跨页撕裂与裁切后删除 `/tmp/chXX_preview/`。
+4. **刷新总览**：运行 `sjtu-review audit refresh-dashboard --course-dir "<COURSE_DIR>"`，只向主对话返回 5–8 行简短交付回执（MD/PDF 路径、页数、例题与配图数、验算与勘误数）。
+
+---
+
+## 5. Step 7 — 考前一页纸 / 速查卡模式
+
+只汇总各章「考前 5 分钟速查卡」与全局考纲高频公式、适用条件和死穴（无需重读字幕或底稿），写入 `03_考前速查与一页纸/<课程代码>_考前一页纸速查卡.md` 后编译：
+
+```bash
+sjtu-review pdf \
+  "<COURSE_DIR>/03_考前速查与一页纸/<课程代码>_考前一页纸速查卡.md" \
+  --cheatsheet --cols 2 \
+  --preview-dir "/tmp/cheatsheet_preview"
+```
+（公式极密集课程可用 `--cols 3`，确认整洁排在 1–2 页 A4 横向正反面内。）

@@ -68,9 +68,25 @@ ACCENT_MAP = {
 }
 
 PUA_RE = re.compile(r"[\uf000-\uf8ff]")
+MOJIBAKE_RE = re.compile(
+    r"[\u00a1-\u00af\u00b2-\u00b6\u00b8-\u00d6\u00d8-\u00f6\u00f8-\u00ff"
+    r"\u0152\u0153\u0160\u0161\u0178\u017d\u017e\u0192\u02c6\u02dc"
+    r"\u2020-\u2022\u2030\u2039\u203a\u2122]"
+)
 MATH_VISUAL_RE = re.compile(
     r"([=≤≥≠∈∑∏∫∞∂∇λμσΩΦΨ]|定理|引理|命题|性质|定义|推论|证明|例\s*\d|Example|框图|方框图|电路|矩阵|分布|Algorithm)"
 )
+
+
+def is_text_garbled(txt: str) -> bool:
+    """Detect BOTH PUA symbol encoding (PowerPoint/Word) AND legacy GBK-in-Latin1 CJK Type1 LaTeX Beamer mojibake."""
+    if PUA_RE.search(txt):
+        return True
+    compact = re.sub(r"\s+", "", txt)
+    if len(compact) < 20:
+        return False
+    moji = len(MOJIBAKE_RE.findall(compact))
+    return moji >= 6 and (moji / len(compact)) >= 0.08
 
 
 def omml_to_latex(elem: ET.Element | None) -> str:
@@ -260,7 +276,7 @@ def render_pdf_sheets(pdf: Path, txt_path: Path, sheets_root: Path, max_slide_pa
         pno = int(chunks[i])
         txt = chunks[i + 1].strip()
         compact_len = len(re.sub(r"\s+", "", txt))
-        has_pua = bool(PUA_RE.search(txt))
+        has_pua = is_text_garbled(txt)
         is_sparse = compact_len < 160
         has_math = bool(MATH_VISUAL_RE.search(txt))
 
