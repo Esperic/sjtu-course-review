@@ -629,6 +629,15 @@ def cmd_check_handout(args: argparse.Namespace) -> None:
     if raw_dd % 2 != 0:
         errors.append(f"Unbalanced $$ display math delimiters (count={raw_dd})")
 
+    bad_glyphs = sorted(set(re.findall(r"[🔴🟢🟡🟠🔵🟣⚫⚪⚠️✅❌★☆⭐🔥📌💡🎯]", txt)))
+    if bad_glyphs:
+        warnings.append(
+            f"Noto Serif CJK unsupported emoji/symbol glyphs found ({''.join(bad_glyphs)}): "
+            f"render as empty tofu boxes in XeLaTeX PDF; replace with plain CJK labels (e.g. 【红·必考】/高/极高)."
+        )
+    if r"\mathscr" in txt:
+        warnings.append(r"`\mathscr` detected: prefer `\mathcal` to avoid missing script font warnings in default XeLaTeX template.")
+
     result = {
         "file": str(md_fp),
         "passed": len(errors) == 0,
