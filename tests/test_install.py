@@ -23,7 +23,7 @@ class InstallTests(unittest.TestCase):
         self.tools.mkdir()
         self.env = dict(os.environ, HOME=str(self.home), PATH=str(self.tools) + os.pathsep + os.environ["PATH"],
                         SJTU_COURSE_REVIEW_HOME=str(self.home / "review"), PIP_NO_INDEX="1",
-                        PYTHONDONTWRITEBYTECODE="1")
+                        PYTHONDONTWRITEBYTECODE="1", SJTU_REVIEW_NO_UPDATE_CHECK="1")
         for name in ("ffmpeg", "pdftoppm", "pdftotext", "sjtu-canvas"):
             self.stub(name, "exit 0")
         self.stub("uname", 'echo "${TEST_OS:-Linux}"')
@@ -105,6 +105,15 @@ class InstallTests(unittest.TestCase):
         deps = json.loads(proc.stdout)["deps"]
         self.assertFalse(deps["pdf_ready"])
         self.assertIn("missing test package", deps["pdf_error"])
+
+    def test_list_continues_after_display_math(self):
+        from build_chapter_pdf import parse_markdown_to_latex
+        md = "1. 定义\n   $$\n   x=1\n   $$\n   公式说明\n2. 类比\n3. 应用\n\n普通段落"
+        body = parse_markdown_to_latex(md, str(self.home))[-1]
+        self.assertEqual(body.count(r"\begin{enumerate}"), 1)
+        self.assertEqual(body.count(r"\item "), 3)
+        self.assertLess(body.index("应用"), body.index(r"\end{enumerate}"))
+        self.assertLess(body.index(r"\end{enumerate}"), body.index("普通段落"))
 
     def test_tex_inventory(self):
         result = subprocess.CompletedProcess([], 1, stdout="/tex/ctex.sty\n/tex/FandolSong-Regular.otf\n")

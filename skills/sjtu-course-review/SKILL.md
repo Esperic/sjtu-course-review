@@ -36,11 +36,13 @@ description: 整理上海交通大学 SJTU Canvas、交大课堂回放、PPT、�
 
 ## 安装与依赖
 
+用户要求更新 Skill 本身时用 `R update`，按输出处理依赖和本地改动。若旧版没有此命令，在原安装仓库检查分支和工作区后执行一次 `git pull --ff-only`。CLI 每 7 天自动检查官方仓库，只转达提醒，不自行升级。用户要求离线时设置 `SJTU_REVIEW_NO_UPDATE_CHECK=1`。
+
 首次安装用仓库根目录的 `bash scripts/install.sh --local`。安装器会尝试补齐缺失依赖、试编译中文讲义并在需要时修复。已安装的环境仅在任务需要且预检发现缺失时按需重跑一次安装器。已有副本可从 `SKILL.md` 的真实路径向上两级找到仓库。只请求缺失组件所需权限，用户选择仅 Markdown 时加 `--no-pdf`，无需网络采集时加 `--no-canvas`。本地查询、只估算和用户要求离线时不自动安装。缺少权限或安装失败时不要反复重试。保留 Markdown，说明缺失的采集、读图或 PDF 能力。单独验证 PDF 用 `R preflight --offline --test-pdf`。
 
 ## 采集与预算
 
-1. 新课先 `R preflight`，缺 `sjtu-canvas` 时按 README 安装，需登录用 `sjtu-canvas login`，不读取凭证。离线任务按需 `R preflight --offline`。用 `R init list-courses -q 课程名` 选课，只有匹配不唯一时询问。网络仅用于采集。
+1. 新课先 `R preflight`，缺 `sjtu-canvas` 时按 README 安装，需登录用 `sjtu-canvas login`，不读取凭证。离线任务按需 `R preflight --offline`。用 `R init list-courses -q 课程名` 选课，只有匹配不唯一时询问。除 CLI 版本检查外，课程处理仅在采集时联网。
 2. `R init sync --canvas-id CID --classroom-id RCID [--term-start YYYY-MM-DD] [--dates ...]`。已有课用 `--course-dir D`。校历不明就注明推算。检查导出失败和未支持的附件。
 3. `R preprocess --course-dir D` 生成 `§` 字幕、候选窗口、PDF 图文（自动识别 PUA 及传统 LaTeX Beamer Type1 字体乱码）和 DOCX。已预处理且原材料无变化时跳过。只做字幕可加 `--no-sheets`。
 4. **大任务先向用户报用量，随后自动执行。** 整学期整理、考点汇总、批量补课、写章及增量续跑都适用。取得所需索引后，在批量调用模型前运行 `R estimate --course-dir D --task full`，按实际范围替换 `full` 为 `extract`（阶段二建底稿库）、`quick`、`exam`、`summary` 或 `chapter`（阶段三接力时若 Step 3 已全部通过，`--task full` 会自动只估算剩余 Step 4–6）。用 `--dates` 限定日期、`--chapters N` 指定本次章数。已做过总预算且范围未变时，分批执行无需反复报数。

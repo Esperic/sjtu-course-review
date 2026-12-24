@@ -694,7 +694,11 @@ def parse_markdown_to_latex(md_text: str, base_dir: str, course_header: str | No
                 res.append(r"\item " + convert_inline(" ".join(c.rstrip() for c in cont)))
                 continue
 
-            close_lists()
+            # Indented prose following a display-math block inside a list item belongs to that
+            # item; closing the list here would restart enumerate numbering (1,1,2 instead of 1,2,3).
+            line_indent = len(line) - len(line.lstrip())
+            if not (list_stack and line_indent >= list_stack[-1][1] + 2):
+                close_lists()
             para = [s]
             prev_hb = line.endswith("  ")
             k += 1

@@ -1,11 +1,13 @@
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "skills/sjtu-course-review/scripts"))
@@ -18,6 +20,9 @@ from preprocess_course import process_transcripts, TIGHT_EXAM_RE
 
 class Review(unittest.TestCase):
     def setUp(self):
+        offline = patch.dict(os.environ, SJTU_REVIEW_NO_UPDATE_CHECK="1")
+        offline.start()
+        self.addCleanup(offline.stop)
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.ly = CourseLayout(self.temp.name)
