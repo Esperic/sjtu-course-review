@@ -68,7 +68,7 @@ def detect_font_blocks() -> tuple[str, str]:
             "\\setCJKmainfont[BoldFont={Microsoft YaHei Bold}]{SimSun}\n"
             "\\setCJKsansfont{Microsoft YaHei}\n\\setCJKmonofont{Microsoft YaHei}\n"
         )
-    elif "FandolSong" in zh_found:
+    elif "FandolSong" in zh_found and os.name != "nt":
         cjk_block = "\\setCJKmainfont{FandolSong}\n\\setCJKsansfont{FandolHei}\n\\setCJKmonofont{FandolFang}\n"
     else:
         cjk_block = "% Using ctex default CJK font configuration\n"
@@ -836,18 +836,26 @@ def build_pdf(
         tex_lines = full_tex.splitlines()
 
         for run in (1, 2):
-            proc = subprocess.run(
+            with subprocess.Popen(
                 ["xelatex", *tex_flags, "-interaction=nonstopmode", "-halt-on-error", "doc.tex"],
-                cwd=tmp_dir,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                encoding="utf-8", errors="replace",
-            )
+                cwd=tmp_dir, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
+            ) as proc:
+                try:
+                    output, _ = proc.communicate(timeout=420 if tex_flags else None)
+                except subprocess.TimeoutExpired:
+                    # MiKTeX can leave a font helper holding the log open.
+                    subprocess.run(["taskkill.exe", "/PID", str(proc.pid), "/T", "/F"],
+                                   capture_output=True, timeout=15)
+                    proc.kill()
+                    output, _ = proc.communicate()
+                    print(output[-1500:])
+                    raise SystemExit("XeLaTeX 超时，请检查最后加载的字体和宏包。")
             if proc.returncode != 0:
                 err_tex = os.path.splitext(md_abs)[0] + "_debug.tex"
                 shutil.copy(tex_file, err_tex)
                 print(f"XeLaTeX failed on run {run}! Debug tex saved to: {err_tex}")
-                print("\n".join(proc.stdout.splitlines()[-40:]))
+                print("\n".join(output.splitlines()[-40:]))
                 sys.exit(1)
 
         # Keep any previous PDF intact if a viewer has locked the destination.

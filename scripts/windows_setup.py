@@ -51,7 +51,9 @@ def run(*cmd, cwd=None, timeout=900, capture=False):
     result = subprocess.run(list(map(str, cmd)), cwd=cwd, timeout=timeout,
                             capture_output=True, encoding="utf-8", errors="replace")
     if result.returncode:
-        tail = (result.stderr or result.stdout).strip().splitlines()[-3:]
+        tail = (result.stderr or result.stdout).strip().splitlines()
+        if len(tail) > 7:
+            tail = tail[:5] + tail[-2:]
         raise RuntimeError(f"{Path(cmd[0]).name} ({result.returncode}) " + " ".join(tail)[:450])
     if capture:
         return result.stdout.strip()
@@ -239,7 +241,7 @@ def poppler(state):
 
 
 def canvas(state):
-    node_test = 'process.exit(Number(process.versions.node.split(".")[0]) < 20)'
+    node_test = 'process.exit(Number(process.versions.node.split(".")[0]) < 20 ? 1 : 0)'
     if not usable("node.exe", "-e", node_test):
         add_path(state, bundle(state, "node", NODE))
     run("node.exe", "-e", node_test)
@@ -276,7 +278,13 @@ def tex(state):
         if not (base / "xelatex.exe").is_file():
             winget("MiKTeX.MiKTeX")
         add_path(state, base)
-    run("xelatex.exe", "--version")
+    version = run("xelatex.exe", "--version", capture=True)
+    if "miktex" not in version.lower():
+        return
+    # Install fonts explicitly before XeTeX tries to create a missing font metric.
+    from _platform import windows_fonts
+    if "SimSun" not in windows_fonts() and not usable("kpsewhich.exe", "FandolSong-Regular.otf"):
+        run("miktex.exe", "packages", "install", "fandol", timeout=240)
     # Only the installer may opt into on-the-fly package installation.
     os.environ["SJTU_REVIEW_TEX_SETUP"] = "1"
 

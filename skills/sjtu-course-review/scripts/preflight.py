@@ -115,10 +115,10 @@ A["输入"] --> B["输出"]
                 proc = subprocess.run([sys.executable, "-B", str(compiler), str(md), *extra],
                                   cwd=tmp, env=dict(os.environ, TMPDIR=tmp),
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                  encoding="utf-8", errors="replace", timeout=900 if os.getenv("SJTU_REVIEW_TEX_SETUP") else 120)
+                                  encoding="utf-8", errors="replace", timeout=900 if os.name == "nt" or os.getenv("SJTU_REVIEW_TEX_SETUP") else 120)
                 if proc.returncode:
                     lines = proc.stdout.splitlines()
-                    return next((s for s in lines if s.startswith("!")), " ".join(lines[-4:]))[:500] or "XeLaTeX failed"
+                    return next((s for s in lines if s.startswith("!")), " ".join(lines[-12:]))[-900:] or "XeLaTeX failed"
                 if not pdf.exists() or not pdf.read_bytes().startswith(b"%PDF-"):
                     return "No valid PDF generated"
                 if shutil.which("pdftotext"):
