@@ -56,15 +56,37 @@ def check_cjk_fonts() -> list[str]:
     return [f for f in preferred if f in found]
 
 
+def miktex_inventory(executable, required):
+    """Read installed files without asking MiKTeX to download optional fonts."""
+    roots = [p.parent for p in Path(executable).parents if p.name.lower() == "miktex"
+             and (p.parent / "tex").is_dir()]
+    roots.extend(Path(os.environ[key]) / "MiKTeX" for key in ("APPDATA", "LOCALAPPDATA", "PROGRAMDATA")
+                 if os.getenv(key))
+    missing = set(required)
+    fandol = False
+    for root in roots:
+        for _, _, files in os.walk(root / "tex"):
+            missing.difference_update(files)
+            if not missing:
+                break
+        if not fandol:
+            fandol = any("FandolSong-Regular.otf" in files
+                         for _, _, files in os.walk(root / "fonts/opentype"))
+    return sorted(missing), fandol
+
+
 def tex_inventory() -> tuple[list[str] | None, bool]:
     """Use the real template (including the extra cheat-sheet packages)."""
-    if not shutil.which("kpsewhich"):
+    lookup = shutil.which("kpsewhich")
+    if not lookup:
         return None, False
     from build_chapter_pdf import build_preamble
     preamble = build_preamble("PDF", cheatsheet=True)
     packages = re.findall(r"\\usepackage(?:\[[^\]]*\])?\{([^}]+)\}", preamble)
     required = {p.strip() + ".sty" for group in packages for p in group.split(",")}
     required.add("article.cls")
+    if os.name == "nt" and "miktex" in lookup.lower():
+        return miktex_inventory(lookup, required)
     try:
         proc = subprocess.run(["kpsewhich", *sorted(required), "FandolSong-Regular.otf"],
                               capture_output=True, encoding="utf-8", errors="replace", timeout=15)

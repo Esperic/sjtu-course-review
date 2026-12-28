@@ -66,7 +66,12 @@ jobs:
         run: |
           & "$HOME/.sjtu-course-review/bin/sjtu-review.cmd" preflight --repair
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          & "$HOME/.sjtu-course-review/bin/sjtu-review.cmd" preflight --offline --json
+          $report = & "$HOME/.sjtu-course-review/bin/sjtu-review.cmd" preflight --offline --json | ConvertFrom-Json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $report.deps | ConvertTo-Json
+          foreach ($tool in 'pdf_ready','sjtu_canvas_cli','pdftotext','pdftoppm','pdfimages','pillow','ffmpeg') {
+            if (-not $report.deps.$tool) { throw "Offline preflight failed for $tool" }
+          }
       - name: Diagnose incomplete Windows installation
         if: failure()
         run: |

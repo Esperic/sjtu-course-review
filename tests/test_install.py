@@ -20,7 +20,7 @@ class InstallTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.home = Path(temp.name)
         if os.name == "nt":
-            if self._testMethodName not in ("test_tex_inventory", "test_real_compiler",
+            if self._testMethodName not in ("test_tex_inventory", "test_miktex_inventory", "test_real_compiler",
                                              "test_list_continues_after_display_math"):
                 self.skipTest("Bash installer fixture")
             return
@@ -119,6 +119,15 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(body.count(r"\item "), 3)
         self.assertLess(body.index("应用"), body.index(r"\end{enumerate}"))
         self.assertLess(body.index(r"\end{enumerate}"), body.index("普通段落"))
+
+    def test_miktex_inventory(self):
+        tool = self.home / "miktex/bin/x64/kpsewhich.exe"
+        package = self.home / "tex/latex/base/article.cls"
+        package.parent.mkdir(parents=True)
+        package.touch()
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(preflight.miktex_inventory(tool, {"article.cls", "missing.sty"}),
+                             (["missing.sty"], False))
 
     def test_tex_inventory(self):
         result = subprocess.CompletedProcess([], 1, stdout="/tex/ctex.sty\n/tex/FandolSong-Regular.otf\n")
