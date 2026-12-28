@@ -19,7 +19,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install Pillow
+      - run: python -m pip install Pillow imageio-ffmpeg
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
@@ -67,6 +67,14 @@ jobs:
           & "$HOME/.sjtu-course-review/bin/sjtu-review.cmd" preflight --repair
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & "$HOME/.sjtu-course-review/bin/sjtu-review.cmd" preflight --offline --json
+      - name: Diagnose incomplete Windows installation
+        if: failure()
+        run: |
+          Get-Process -Name winget,npm,node,python,xelatex,miktex*,git -ErrorAction SilentlyContinue | Select-Object ProcessName,CPU,StartTime
+          Get-ChildItem "$env:LOCALAPPDATA/MiKTeX/miktex/log/*.log" -ErrorAction SilentlyContinue | ForEach-Object {
+            Write-Host $_.Name
+            Get-Content $_.FullName -Tail 10
+          }
       - if: always()
         run: |
           ./scripts/uninstall.ps1

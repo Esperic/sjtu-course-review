@@ -28,6 +28,21 @@ class PlatformTests(unittest.TestCase):
         self.ly = CourseLayout(self.home)
         self.ly.ensure_dirs()
 
+    def test_video_capture(self):
+        from _common import find_ffmpeg
+        from align_and_capture import grab_frame
+        ffmpeg = find_ffmpeg()
+        if not ffmpeg:
+            self.skipTest("FFmpeg unavailable")
+        video, frame = self.home / "录像 示例.mp4", self.home / "板书 #1.jpg"
+        subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i",
+                        "testsrc2=size=320x240:rate=5", "-t", "1", "-c:v", "mpeg4", str(video)],
+                       check=True, timeout=20)
+        self.assertTrue(grab_frame(ffmpeg, str(video), 0.4, frame))
+        with Image.open(frame) as img:
+            self.assertEqual(img.size, (320, 240))
+            img.verify()
+
     def test_paths(self):
         self.assertEqual(safe_name("aux.txt"), "_aux.txt")
         self.assertEqual(safe_name("课堂:1?. "), "课堂_1_")

@@ -12,6 +12,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 import zipfile
 
@@ -375,9 +376,11 @@ def main():
     failed = []
 
     def step(label, fn, *params):
+        start = time.monotonic()
         print(f"· {label}", flush=True)
         try:
             fn(*params)
+            print(f"  已完成 ({time.monotonic() - start:.1f}s)", flush=True)
         except (OSError, RuntimeError, subprocess.SubprocessError, zipfile.BadZipFile) as exc:
             failed.append(label)
             print(f"[未完成] {label}  {exc}", file=sys.stderr)
@@ -412,6 +415,7 @@ def main():
     cmd = [PY, "-X", "utf8", "-B", BIN / "launch.py", "review", "preflight", "--offline"]
     if not args.minimal and not args.nopdf:
         cmd.append("--test-pdf")
+    print("· 验证所选功能，首次编译可能需要下载 TeX 宏包", flush=True)
     if subprocess.call(cmd):
         failed.append("功能验证")
     # Verify compilation again without permission to install additional packages.
