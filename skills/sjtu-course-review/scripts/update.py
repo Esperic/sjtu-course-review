@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import argparse
-import fcntl
+from _platform import dispatch, install_home, lock_check
 import hashlib
 import os
 from pathlib import Path
@@ -22,13 +22,13 @@ def git(root, *args, timeout=5):
         env.pop(key, None)
     return subprocess.run(
         ["git", *args], cwd=root, stdin=subprocess.DEVNULL, capture_output=True,
-        text=True, errors="replace", check=True, timeout=timeout,
+        encoding="utf-8", errors="replace", check=True, timeout=timeout,
         env=env,
     ).stdout.strip()
 
 
 def stamp(root):
-    home = Path(os.environ.get("SJTU_COURSE_REVIEW_HOME") or "~/.sjtu-course-review").expanduser()
+    home = install_home()
     key = hashlib.sha256(os.fsencode(root)).hexdigest()[:16]
     return home / "checks" / key
 
@@ -52,7 +52,7 @@ def weekly_check(root):
         path = stamp(root)
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a+") as cache:
-            fcntl.flock(cache, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            lock_check(cache)
             cache.seek(0)
             now = time.time()
             due = cache.read(32).strip()
@@ -72,7 +72,7 @@ def weekly_check(root):
                 delay = 86400
             cache.truncate(0)
             cache.write(str(int(now + delay)))
-    except (OSError, UnicodeError, subprocess.SubprocessError):
+    except (ImportError, OSError, UnicodeError, subprocess.SubprocessError):
         # Offline, read-only HOME, unavailable Git or another process checking.
         return
 
@@ -115,10 +115,13 @@ def main():
     except OSError:
         pass
 
+    if os.name == "nt" and (install_home() / "install-state.json").is_file():
+        sync = root / "scripts/windows_setup.py"
+        if sync.is_file() and subprocess.call([sys.executable, "-B", str(sync), "--sync"]):
+            parser.error("仓库已更新，但副本未同步。请检查本地修改后运行 sjtu-review preflight --repair。")
     # Launch the updated preflight in the same interpreter (including installer venv).
-    print("正在检查依赖。如有缺失，可在安装目录运行 bash scripts/install.sh --local。", flush=True)
-    os.execv(sys.executable, [sys.executable, "-B", str(root / "bin/sjtu-review"),
-                             "preflight", "--offline"])
+    print("正在检查依赖。如有缺失，可在安装目录运行 sjtu-review preflight --repair。", flush=True)
+    dispatch(root / "bin/sjtu-review", ["preflight", "--offline"])
 
 
 if __name__ == "__main__":

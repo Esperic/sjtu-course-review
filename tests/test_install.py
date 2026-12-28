@@ -19,12 +19,17 @@ class InstallTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.home = Path(temp.name)
+        if os.name == "nt":
+            if self._testMethodName not in ("test_tex_inventory", "test_real_compiler",
+                                             "test_list_continues_after_display_math"):
+                self.skipTest("Bash installer fixture")
+            return
         self.tools = self.home / "tools"
         self.tools.mkdir()
         self.env = dict(os.environ, HOME=str(self.home), PATH=str(self.tools) + os.pathsep + os.environ["PATH"],
                         SJTU_COURSE_REVIEW_HOME=str(self.home / "review"), PIP_NO_INDEX="1",
                         PYTHONDONTWRITEBYTECODE="1", SJTU_REVIEW_NO_UPDATE_CHECK="1")
-        for name in ("ffmpeg", "pdftoppm", "pdftotext", "sjtu-canvas"):
+        for name in ("ffmpeg", "pdftoppm", "pdftotext", "pdfimages", "sjtu-canvas"):
             self.stub(name, "exit 0")
         self.stub("uname", 'echo "${TEST_OS:-Linux}"')
         self.stub("sudo", 'echo "$*" >> "$HOME/log"; exit 1')

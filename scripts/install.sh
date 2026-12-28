@@ -283,7 +283,7 @@ if [[ "$WITH_CANVAS" == 1 ]] && ! command -v sjtu-canvas >/dev/null 2>&1 && [[ !
   fi
 fi
 
-if [[ "$WITH_POPPLER" == 1 ]] && { ! command -v pdftotext >/dev/null || ! command -v pdftoppm >/dev/null; }; then
+if [[ "$WITH_POPPLER" == 1 ]] && { ! command -v pdftotext >/dev/null || ! command -v pdftoppm >/dev/null || ! command -v pdfimages >/dev/null; }; then
   poppler=poppler-utils
   if [[ "$OS" == Darwin ]]; then poppler=poppler; fi
   install_packages "$poppler" || echo "[WARN] PDF input and previews may be unavailable." >&2

@@ -28,19 +28,21 @@ import sys
 import tempfile
 from pathlib import Path
 
+from _platform import local_file, windows_fonts
+
 
 def detect_font_blocks() -> tuple[str, str]:
-    """Detect installed CJK and Latin fonts across Linux & macOS with graceful fallback."""
-    zh_found: set[str] = set()
+    """Detect installed CJK and Latin fonts across Windows, Linux & macOS with graceful fallback."""
+    zh_found = windows_fonts()
     all_found: set[str] = set()
     fc = shutil.which("fc-list")
     if fc:
         try:
-            for line in subprocess.check_output([fc, ":lang=zh", "family"], text=True, timeout=10).splitlines():
+            for line in subprocess.check_output([fc, ":lang=zh", "family"], encoding="utf-8", errors="replace", timeout=10).splitlines():
                 for f in line.split(","):
                     if f.strip():
                         zh_found.add(f.strip())
-            for line in subprocess.check_output([fc, ":", "family"], text=True, timeout=10).splitlines():
+            for line in subprocess.check_output([fc, ":", "family"], encoding="utf-8", errors="replace", timeout=10).splitlines():
                 for f in line.split(","):
                     if f.strip():
                         all_found.add(f.strip())
@@ -61,6 +63,11 @@ def detect_font_blocks() -> tuple[str, str]:
     elif "Songti SC" in zh_found:
         sans = "PingFang SC" if "PingFang SC" in zh_found else "Heiti SC"
         cjk_block = f"\\setCJKmainfont{{Songti SC}}\n\\setCJKsansfont{{{sans}}}\n\\setCJKmonofont{{{sans}}}\n"
+    elif {"SimSun", "Microsoft YaHei"} <= zh_found:
+        cjk_block = (
+            "\\setCJKmainfont[BoldFont={Microsoft YaHei Bold}]{SimSun}\n"
+            "\\setCJKsansfont{Microsoft YaHei}\n\\setCJKmonofont{Microsoft YaHei}\n"
+        )
     elif "FandolSong" in zh_found:
         cjk_block = "\\setCJKmainfont{FandolSong}\n\\setCJKsansfont{FandolHei}\n\\setCJKmonofont{FandolFang}\n"
     else:
@@ -85,6 +92,8 @@ def detect_font_blocks() -> tuple[str, str]:
 
 def build_preamble(course_header: str, cheatsheet: bool = False, cols: int = 2) -> str:
     cjk_block, latin_block = detect_font_blocks()
+    # On non-Chinese Windows installations ctex's OS default expects missing system fonts.
+    fontset = ",fontset=fandol" if os.name == "nt" and "SimSun" not in windows_fonts() else ""
     if cheatsheet:
         geom = r"\usepackage[a4paper,landscape,top=0.9cm,bottom=0.9cm,left=1.0cm,right=1.0cm,headheight=14pt]{geometry}"
         docclass = r"\documentclass[8pt,a4paper]{article}"
@@ -140,7 +149,7 @@ def build_preamble(course_header: str, cheatsheet: bool = False, cols: int = 2) 
 
     return rf"""{docclass}
 
-\usepackage[UTF8,heading=true,scheme=plain]{{ctex}}
+\usepackage[UTF8,heading=true,scheme=plain{fontset}]{{ctex}}
 {geom}
 \usepackage{{amsmath,amssymb,mathtools,bm}}
 \usepackage{{graphicx}}
@@ -433,12 +442,12 @@ def static_audit(md_text: str, base_dir: str) -> dict:
     """0-Token static pre-audit before XeLaTeX compilation."""
     issues = []
     imgs = re.findall(r'<img\s+[^>]*src="([^"]+)"', md_text) + re.findall(r"!\[[^\]]*\]\(([^)]+)\)", md_text)
-    missing_imgs = [im for im in imgs if not im.startswith("http") and not os.path.exists(os.path.join(base_dir, im))]
+    missing_imgs = [im for im in imgs if not im.startswith("http") and not (local_file(im) if im.startswith("file://") else Path(base_dir) / im).exists()]
     if missing_imgs:
         issues.append(f"Missing image(s): {missing_imgs}")
 
-    links = re.findall(r"\(file://([^)#]+)", md_text)
-    missing_links = [l for l in links if not os.path.exists(l)]
+    links = re.findall(r"\((file://[^)#]+)", md_text)
+    missing_links = [l for l in links if not local_file(l).exists()]
     if missing_links:
         issues.append(f"Broken file:// link(s): {missing_links}")
 
@@ -460,7 +469,17 @@ def static_audit(md_text: str, base_dir: str) -> dict:
     }
 
 
-def parse_markdown_to_latex(md_text: str, base_dir: str, course_header: str | None = None, cheatsheet: bool = False) -> tuple[str, str, str]:
+def parse_markdown_to_latex(md_text: str, base_dir: str, course_header: str | None = None, cheatsheet: bool = False,
+                            assets: dict[Path, str] | None = None) -> tuple[str, str, str, str]:
+    def image_name(src: str) -> str:
+        path = (local_file(src) if src.startswith("file://") else Path(base_dir) / src).resolve()
+        if assets is None:
+            return path.as_posix()
+        ext = path.suffix.lower()
+        if ext not in {".jpg", ".jpeg", ".png", ".pdf", ".bmp", ".eps"}:
+            raise ValueError(f"Unsupported image format: {path.name}")
+        return assets.setdefault(path, f"fig_{len(assets) + 1:04d}{ext}")
+
     lines = md_text.splitlines()
     title = "课程终极复习讲义"
     short_title = "复习讲义"
@@ -589,7 +608,7 @@ def parse_markdown_to_latex(md_text: str, base_dir: str, course_header: str | No
                 m_sub = re.search(r"<sub>(.*?)</sub>", joined)
                 m_alt = re.search(r'alt="([^"]*)"', joined)
                 if m_src:
-                    img_abs = os.path.abspath(os.path.join(base_dir, m_src.group(1)))
+                    img_abs = image_name(m_src.group(1))
                     w_px = int(m_w.group(1)) if m_w else 460
                     w_frac = max(0.32, min(0.95, w_px / 720.0))
                     cap = m_sub.group(1) if m_sub else (m_alt.group(1) if m_alt else "")
@@ -599,7 +618,7 @@ def parse_markdown_to_latex(md_text: str, base_dir: str, course_header: str | No
             m_img = re.match(r"^!\[([^\]]*)\]\(([^)]+)\)$", s)
             if m_img:
                 close_lists()
-                img_abs = os.path.abspath(os.path.join(base_dir, m_img.group(2)))
+                img_abs = image_name(m_img.group(2))
                 res.append(f"\\docfig{{{img_abs}}}{{0.68}}{{{convert_inline(m_img.group(1))}}}")
                 k += 1
                 continue
@@ -730,7 +749,8 @@ def render_preview_sheets(pdf_path: str, preview_dir: str) -> list[str]:
     out = Path(preview_dir)
     out.mkdir(parents=True, exist_ok=True)
     for f in out.glob("*.png"):
-        f.unlink(missing_ok=True)
+        if re.fullmatch(r"(?:page-|sheet_)\d+\.png", f.name):
+            f.unlink(missing_ok=True)
     subprocess.run(["pdftoppm", "-png", "-r", "110", pdf_path, str(out / "page")], check=True)
     pages = sorted(out.glob("page-*.png"))
     sheets = []
@@ -766,7 +786,7 @@ def build_pdf(
     if pdf_path is None:
         pdf_path = os.path.splitext(md_abs)[0] + ".pdf"
 
-    md_text = Path(md_abs).read_text(encoding="utf-8")
+    md_text = Path(md_abs).read_text(encoding="utf-8-sig")
     audit = static_audit(md_text, base_dir)
     print(
         f"Static Audit: images={audit['images']}, links={audit['file_links']}, "
@@ -781,11 +801,12 @@ def build_pdf(
         return
 
     if not shutil.which("xelatex"):
-        print("WARN: xelatex not installed -> keeping Markdown only. Install texlive-xetex + fonts-noto-cjk to build PDF.")
+        print("WARN: xelatex not installed -> keeping Markdown only. Run sjtu-review preflight --repair.")
         sys.exit(2)
 
+    assets = {}
     detected_course, short_title, title_tex, content_tex = parse_markdown_to_latex(
-        md_text, base_dir, course_header=course_header, cheatsheet=cheatsheet
+        md_text, base_dir, course_header=course_header, cheatsheet=cheatsheet, assets=assets
     )
     preamble = build_preamble(detected_course, cheatsheet=cheatsheet, cols=cols)
     if cheatsheet:
@@ -801,31 +822,46 @@ def build_pdf(
         + "\n\\end{document}\n"
     )
 
-    tmp_dir = tempfile.mkdtemp(prefix="sjtu_review_pdf_")
-    tex_file = os.path.join(tmp_dir, "doc.tex")
-    Path(tex_file).write_text(full_tex, encoding="utf-8")
-    tex_lines = full_tex.splitlines()
+    tex_flags = []
+    if os.name == "nt":
+        version = subprocess.run(["xelatex", "--version"], capture_output=True, timeout=15)
+        if b"miktex" in version.stdout.lower():
+            tex_flags = ["--enable-installer" if os.getenv("SJTU_REVIEW_TEX_SETUP") == "1"
+                         else "--disable-installer"]
+    with tempfile.TemporaryDirectory(prefix="sjtu_review_pdf_") as tmp_dir:
+        for src, name in assets.items():
+            shutil.copyfile(src, Path(tmp_dir) / name)
+        tex_file = os.path.join(tmp_dir, "doc.tex")
+        Path(tex_file).write_text(full_tex, encoding="utf-8")
+        tex_lines = full_tex.splitlines()
 
-    for run in (1, 2):
-        proc = subprocess.run(
-            ["xelatex", "-interaction=nonstopmode", "-halt-on-error", "doc.tex"],
-            cwd=tmp_dir,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-        )
-        if proc.returncode != 0:
-            err_tex = os.path.splitext(md_abs)[0] + "_debug.tex"
-            shutil.copy(tex_file, err_tex)
-            print(f"XeLaTeX failed on run {run}! Debug tex saved to: {err_tex}")
-            print("\n".join(proc.stdout.splitlines()[-40:]))
-            shutil.rmtree(tmp_dir, ignore_errors=True)
-            sys.exit(1)
+        for run in (1, 2):
+            proc = subprocess.run(
+                ["xelatex", *tex_flags, "-interaction=nonstopmode", "-halt-on-error", "doc.tex"],
+                cwd=tmp_dir,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                encoding="utf-8", errors="replace",
+            )
+            if proc.returncode != 0:
+                err_tex = os.path.splitext(md_abs)[0] + "_debug.tex"
+                shutil.copy(tex_file, err_tex)
+                print(f"XeLaTeX failed on run {run}! Debug tex saved to: {err_tex}")
+                print("\n".join(proc.stdout.splitlines()[-40:]))
+                sys.exit(1)
 
-    shutil.copy(os.path.join(tmp_dir, "doc.pdf"), pdf_path)
-    log_text = Path(tmp_dir, "doc.log").read_text(encoding="utf-8", errors="ignore")
-    overfulls = re.findall(r"Overfull \\hbox \(([\d.]+)pt too wide\)[^\n]*lines? (\d+)", log_text)
-    shutil.rmtree(tmp_dir, ignore_errors=True)
+        # Keep any previous PDF intact if a viewer has locked the destination.
+        with tempfile.NamedTemporaryFile(dir=Path(pdf_path).parent, delete=False) as out:
+            pending = Path(out.name)
+        try:
+            shutil.copyfile(Path(tmp_dir) / "doc.pdf", pending)
+            pending.replace(pdf_path)
+        except PermissionError as exc:
+            raise SystemExit(f"无法写入 {pdf_path}，请关闭占用 PDF 的程序并检查目录权限。") from exc
+        finally:
+            pending.unlink(missing_ok=True)
+        log_text = Path(tmp_dir, "doc.log").read_text(encoding="utf-8", errors="ignore")
+        overfulls = re.findall(r"Overfull \\hbox \(([\d.]+)pt too wide\)[^\n]*lines? (\d+)", log_text)
 
     print(f"SUCCESS: {pdf_path}")
     sig_ov = [(float(pt), int(ln)) for pt, ln in overfulls if float(pt) >= 5.0]

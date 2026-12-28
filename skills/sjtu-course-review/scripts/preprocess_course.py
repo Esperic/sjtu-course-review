@@ -16,6 +16,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
@@ -27,6 +28,7 @@ except ImportError:
 from _review import fingerprint
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _platform import safe_name
 from _common import (  # noqa: E402
     CourseLayout,
     load_json,
@@ -221,12 +223,12 @@ def draw_banner_text(draw: ImageDraw.ImageDraw, xy: tuple[int, int], text: str, 
 
 def make_pdf_tag(pdf: Path) -> str:
     stem = re.sub(r"[^\w\u4e00-\u9fff]+", "_", pdf.stem).strip("_")
-    return stem[:48] or "pdf_doc"
+    return safe_name(stem[:48] or "pdf_doc")
 
 
 def extract_pdf_text(pdf: Path, out_dir: Path) -> tuple[Path, int, list[int]]:
     out_txt = out_dir / (pdf.stem + ".txt")
-    raw = subprocess.check_output(["pdftotext", str(pdf), "-"], text=True, errors="replace")
+    raw = subprocess.check_output(["pdftotext", "-enc", "UTF-8", str(pdf), "-"], encoding="utf-8", errors="replace")
     pages = raw.split("\f")
     if pages and not pages[-1].strip():
         pages = pages[:-1]
@@ -298,35 +300,47 @@ def render_pdf_sheets(pdf: Path, txt_path: Path, sheets_root: Path, max_slide_pa
     manifest = out_dir / "manifest.json"
 
     # Always render all pages of slides once into _pages/ (needed for view-5 PPT auto-alignment & figure cropping)
-    existing_pages = sorted(pages_dir.glob("page-*.png"))
-    if len(existing_pages) < total_pages:
-        subprocess.run(
-            ["pdftoppm", "-png", "-r", "150", str(pdf), str(pages_dir / "page")],
-            check=True,
-            stderr=subprocess.DEVNULL,
-        )
+    from cache import digest, record_render
+    previous = load_json(out_dir / "rendered.json", {})
+    changed = previous and previous.get("source") != digest(pdf)
+    # Only claim files actually emitted by Poppler. Ignore lookalike files left by
+    # another deck or a user, including names with a different zero padding.
+    def pages(folder):
+        return {int(p.stem[5:]): p for p in folder.glob("page-*.png")
+                if p.stem[5:].isdigit() and 1 <= int(p.stem[5:]) <= total_pages
+                and (folder != pages_dir or not previous or
+                     "_pages/" + p.name in previous.get("files", {}))}
+
+    page_files = pages(pages_dir)
+    rendered_now = changed or previous.get("released") or len(page_files) < total_pages
+    if rendered_now:
+        with tempfile.TemporaryDirectory(dir=out_dir) as work:
+            subprocess.run(
+                ["pdftoppm", "-png", "-r", "150", str(pdf), str(Path(work) / "page")],
+                check=True, capture_output=True,
+            )
+            outputs = pages(Path(work))
+            if len(outputs) != total_pages:
+                raise RuntimeError(f"课件图片数量异常，请检查 PDF：{pdf}")
+            page_files = {n: pages_dir / p.name for n, p in outputs.items()}
+            for n, path in outputs.items():
+                path.replace(page_files[n])
 
     # Scanned or pure diagram pages can have no extractable text.
     for i in range(1, total_pages + 1):
         if i in visual_pages or i in clean_text_pages:
             continue
-        pf = next((p for p in pages_dir.glob("page-*.png") if int(p.stem.split("-")[-1]) == i), None)
+        pf = page_files.get(i)
         if pf:
             with Image.open(pf) as im:
                 im.thumbnail((320, 240))
                 if ImageStat.Stat(im.convert("L")).stddev[0] > 2:
                     visual_pages.append(i)
     visual_pages.sort()
-    if manifest.exists() and sorted(p for item in load_json(manifest, []) or [] for p in item["pages"]) == visual_pages:
+    if not rendered_now and manifest.exists() and sorted(p for item in load_json(manifest, []) or [] for p in item["pages"]) == visual_pages:
         sheets = load_json(manifest, []) or []
         info["sheets_count"] = len(sheets)
         return info
-
-    page_files: dict[int, Path] = {}
-    for pf in pages_dir.glob("page-*.png"):
-        m = re.search(r"page-(\d+)\.png$", pf.name)
-        if m:
-            page_files[int(m.group(1))] = pf
 
     # Build 2x2 sheets ONLY for pages that actually need visual inspection (garbled/sparse/math)
     rendered = [(pno, page_files[pno]) for pno in visual_pages if pno in page_files]
@@ -350,7 +364,7 @@ def render_pdf_sheets(pdf: Path, txt_path: Path, sheets_root: Path, max_slide_pa
         sheet_path = out_dir / f"sheet_{idx // 4 + 1:02d}_{p_label}.png"
         canvas.save(sheet_path, optimize=True)
         sheets.append({
-            "sheet": str(sheet_path),
+            "sheet": (Path("ppt_sheets") / tag / sheet_path.name).as_posix(),
             "pages": [p for p, _ in batch],
             "has_garbled": any(p in garbled_pages for p, _ in batch),
         })
@@ -358,6 +372,10 @@ def render_pdf_sheets(pdf: Path, txt_path: Path, sheets_root: Path, max_slide_pa
             im.close()
 
     save_json_atomic(manifest, sheets)
+    if rendered_now:
+        owned = list(page_files.values())
+        owned.extend(out_dir / Path(row["sheet"]).name for row in sheets)
+        record_render(out_dir, pdf, owned)
     info["sheets_count"] = len(sheets)
     return info
 
@@ -515,7 +533,7 @@ def process_transcripts(ly: CourseLayout, cfg: dict, custom_exam_re: re.Pattern 
             clean_path = ly.cleaned_dir / f"{dt_str}_p{period:02d}_{vid}.md"
             clean_full = "\n\n".join(out_blocks) + "\n"
             digest = fingerprint(clean_full.encode())
-            clean_path.write_text(clean_full, encoding="utf-8")
+            clean_path.write_bytes(clean_full.encode("utf-8"))
 
             week_vids.append({
                 "week": w_idx,
@@ -528,7 +546,7 @@ def process_transcripts(ly: CourseLayout, cfg: dict, custom_exam_re: re.Pattern 
                 "paraCount": len(merged_paras),
                 "substantiveParas": substantive_ids,
                 "paraMeta": para_meta,
-                "rawName": fp.name, "rawDigest": fingerprint(fp.read_bytes()),
+                "rawName": fp.name, "rawDigest": fingerprint(fp.read_bytes().replace(b"\r\n", b"\n")),
                 "digest": digest, "candidates": candidates,
             })
 
@@ -538,7 +556,7 @@ def process_transcripts(ly: CourseLayout, cfg: dict, custom_exam_re: re.Pattern 
 
     (ly.signals_dir / "exam_signals_all.md").write_text("\n".join(all_sig_lines) + "\n", encoding="utf-8")
     # Leave versioned legacy indexes intact. New readers prefer the canonical file.
-    save_json_atomic(ly.cache / "weeks_index.json", weeks_index)
+    ly.save_index(ly.cache / "weeks_index.json", weeks_index)
 
     hit_pct = (total_sig_chars / max(1, total_chars)) * 100
     print(
@@ -572,6 +590,12 @@ def main() -> None:
 
     # 2. Extract PDF text (from canvas_files + extra_materials)
     pdf_files = sorted(ly.canvas_files.glob("*.pdf")) + sorted(ly.extra_dir.glob("*.pdf"))
+    tags = {}
+    for pdf in pdf_files:
+        tag = make_pdf_tag(pdf).casefold()
+        if tag in tags:
+            sys.exit(f"课件标签重名，请先重命名其中一份，避免覆盖：{tags[tag]} 和 {pdf}")
+        tags[tag] = pdf
     pdf_txt_pairs: list[tuple[Path, Path]] = []
     if not shutil.which("pdftotext"):
         print("[WARN] pdftotext missing; skipping PDF extraction.", file=sys.stderr)
@@ -602,7 +626,7 @@ def main() -> None:
                             f"PDF sheets ({info['tag']}): {info['total_pages']}p "
                             f"(visual={len(info['visual_pages'])}, garbled={len(info['garbled_pages'])}) -> {info['sheets_count']} sheets"
                         )
-            save_json_atomic(ly.ppt_sheets_dir / "pdf_index.json", pdf_index)
+            ly.save_index(ly.ppt_sheets_dir / "pdf_index.json", pdf_index)
 
     # 4. Transcript cleaning + § numbering + Tight exam ledger
     custom_words = cfg.get("extra_exam_keywords") or []

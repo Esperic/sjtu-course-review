@@ -9,7 +9,7 @@ import os
 import sys
 from pathlib import Path
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = REPO_ROOT / "skills" / "sjtu-course-review" / "scripts"
@@ -20,6 +20,7 @@ if not SCRIPTS_DIR.exists():
         SCRIPTS_DIR = alt
 
 COMMANDS = {
+    "cache": ("cache.py", "Inspect or clean reproducible slide images"),
     "update": ("update.py", "Fast-forward this installation and check dependencies"),
     "estimate": ("estimate.py", "Offline token ranges and calibrated subscription allowance"),
     "preflight": ("preflight.py", "Environment & workspace preflight doctor (0 Token)"),
@@ -44,6 +45,14 @@ def print_help() -> None:
 
 
 def main() -> None:
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str(SCRIPTS_DIR))
+    from _platform import dispatch
+    if os.name == "nt":
+        os.environ["PYTHONUTF8"] = "1"
+        for stream in (sys.stdout, sys.stderr):
+            if hasattr(stream, "reconfigure"):
+                stream.reconfigure(encoding="utf-8")
     if sys.platform == "darwin" and Path("/Library/TeX/texbin").is_dir():
         os.environ["PATH"] = os.environ.get("PATH", "") + os.pathsep + "/Library/TeX/texbin"
     if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help", "help"):
@@ -56,8 +65,6 @@ def main() -> None:
         os.environ.get("SJTU_REVIEW_NO_UPDATE_CHECK") == "1"
         or {"--offline", "--help", "-h"}.intersection(sys.argv[2:])
     ):
-        sys.dont_write_bytecode = True
-        sys.path.insert(0, str(SCRIPTS_DIR))
         from update import weekly_check
         weekly_check(REPO_ROOT)
 
@@ -74,7 +81,7 @@ def main() -> None:
         print(f"Error: script not found at {script}", file=sys.stderr)
         sys.exit(1)
 
-    os.execv(sys.executable, [sys.executable, "-B", str(script), *sys.argv[2:]])
+    dispatch(script, sys.argv[2:])
 
 
 if __name__ == "__main__":

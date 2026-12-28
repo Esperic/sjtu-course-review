@@ -12,9 +12,11 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from _platform import install_home, safe_name
+
 SKILL_ROOT = Path(__file__).resolve().parent.parent
 REFERENCES_DIR = SKILL_ROOT / "references"
-GLOBAL_PREFS_PATH = Path.home() / ".sjtu-course-review" / "preferences.json"
+GLOBAL_PREFS_PATH = install_home() / "preferences.json"
 
 DEFAULT_GLOBAL_PREFS: dict[str, Any] = {
     "workspace_root": str(Path.home() / "final_review"),
@@ -29,7 +31,7 @@ def load_json(path: Path, default: Any = None) -> Any:
     if not path.exists():
         return default
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(path.read_text(encoding="utf-8-sig"))
     except Exception:
         return default
 
@@ -58,6 +60,22 @@ def save_global_prefs(updates: dict[str, Any]) -> dict[str, Any]:
 
 def find_sjtu_canvas_cmd() -> list[str] | None:
     """Locate sjtu-canvas executable across PATH, ~/.local/bin, or local repo."""
+    if os.name == "nt":
+        # Prefer Node directly; never concatenate course data into a shell command.
+        node = shutil.which("node.exe")
+        js = os.environ.get("SJTU_REVIEW_CANVAS_JS")
+        for path in ([Path(js)] if js else []) + [Path.home() / ".sjtu-canvas/repo/dist/cli/index.js"]:
+            if node and path.is_file():
+                return [node, str(path)]
+        native = shutil.which("sjtu-canvas.exe")
+        if native:
+            return [native]
+        shim = shutil.which("sjtu-canvas.cmd")
+        if shim and node:
+            entry = Path(shim).parent / "node_modules/sjtu-canvas-mcp/dist/cli/index.js"
+            if entry.is_file():
+                return [node, str(entry)]
+        return None
     exe = shutil.which("sjtu-canvas")
     if exe:
         return [exe]
@@ -76,12 +94,12 @@ def run_sjtu_canvas(args: list[str], timeout: int = 90) -> Any:
     if not cmd_base:
         raise RuntimeError(
             "sjtu-canvas CLI not found. Install via https://github.com/Uniseem/sjtu-canvas-mcp "
-            "or ensure ~/.local/bin is in PATH."
+            "or run sjtu-review preflight --repair."
         )
     proc = subprocess.run(
         cmd_base + args,
         capture_output=True,
-        text=True,
+        encoding="utf-8-sig",
         timeout=timeout,
     )
     if proc.returncode != 0:
@@ -97,6 +115,9 @@ def run_sjtu_canvas(args: list[str], timeout: int = 90) -> Any:
 
 
 def find_ffmpeg() -> str | None:
+    preferred = os.getenv("SJTU_REVIEW_FFMPEG")
+    if preferred and Path(preferred).is_file():
+        return preferred
     exe = shutil.which("ffmpeg")
     if exe:
         return exe
@@ -113,7 +134,7 @@ def slugify_course(code: str, name: str) -> str:
     name_clean = re.sub(r"[^\w\u4e00-\u9fff]+", "_", name).strip("_").lower()
     if code_clean and name_clean and code_clean not in name_clean:
         return f"{code_clean}_{name_clean}"[:60]
-    return (code_clean or name_clean or "sjtu_course")[:60]
+    return safe_name((code_clean or name_clean or "sjtu_course")[:60])
 
 
 class CourseLayout:
@@ -155,6 +176,50 @@ class CourseLayout:
         self.alignment_dir = self.cache / "alignment"
         self.period_notes_dir = (self.cache / "notes") if is_legacy else (self.cache / "period_notes")
         self.slices_dir = self.cache / "slices"
+
+    def _index_paths(self, value, writing, key=""):
+        """Persist course-local references portably, expand only known path fields."""
+        if key == "paraMeta":
+            return value
+        if isinstance(value, dict):
+            return {k: self._index_paths(v, writing, k) for k, v in value.items()}
+        if isinstance(value, list):
+            return [self._index_paths(v, writing, key) for v in value]
+        if not isinstance(value, str) or key not in {
+            "cleanedPath", "path", "pdf", "sheets_dir", "sheet", "checklist_path", "extra_sheets"
+        }:
+            return value
+        if writing:
+            try:
+                return Path(value).relative_to(self.root).as_posix()
+            except ValueError:
+                return value
+        # Legacy indices may have absolute paths from another OS or an old copy.
+        parts = value.replace("\\", "/").split("/")
+        if ".." in parts:
+            return value
+        for i, part in enumerate(parts):
+            if part in {"cleaned", "frames", "raw_transcripts", "ppt_sheets",
+                        "canvas_files", "slices", "extra_materials"}:
+                base = self.extra_dir if part == "extra_materials" else self.cache / part
+                candidate = base.joinpath(*parts[i+1:])
+                if candidate.exists() or i == 0 or parts[i-1] == "_cache":
+                    return str(candidate)
+        return value
+
+    def load_index(self, path, default):
+        key = "extra_sheets" if path.name == "extra_slides_manifest.json" else ""
+        data = load_json(path, default)
+        if key and isinstance(data, dict):
+            return {k: self._index_paths(v, False, key) for k, v in data.items()}
+        return self._index_paths(data, False)
+
+    def save_index(self, path, data):
+        if path.name == "extra_slides_manifest.json":
+            data = {k: self._index_paths(v, True, "extra_sheets") for k, v in data.items()}
+        else:
+            data = self._index_paths(data, True)
+        save_json_atomic(path, data)
 
     def ensure_dirs(self) -> None:
         for d in [
@@ -256,7 +321,7 @@ def render_dashboard(course_dir: str | Path) -> Path:
 
     if summary_files:
         for p in summary_files:
-            lines.append(f"- [{p.name}](file://{p})")
+            lines.append(f"- [{p.name}]({p.as_uri()})")
     else:
         lines.append("- *尚未生成（完成 Step 3 后运行 Step 4 生成主线总图与三色考纲总表）*")
 
@@ -271,9 +336,9 @@ def render_dashboard(course_dir: str | Path) -> Path:
             item = by_stem[stem]
             links = []
             if "pdf" in item:
-                links.append(f"[PDF](file://{item['pdf']})")
+                links.append(f"[PDF]({item['pdf'].as_uri()})")
             if "md" in item:
-                links.append(f"[Markdown](file://{item['md']})")
+                links.append(f"[Markdown]({item['md'].as_uri()})")
             lines.append(f"- **{stem}**：{' · '.join(links)}")
     else:
         lines.append("- *尚未生成（完成 Step 4 确认章节划分后开始按章独立编写）*")
@@ -281,14 +346,14 @@ def render_dashboard(course_dir: str | Path) -> Path:
     lines.extend(["", "### 3. 考前速查与一页纸（`03_考前速查与一页纸/`）"])
     if cheatsheet_files:
         for p in cheatsheet_files:
-            lines.append(f"- [{p.name}](file://{p})")
+            lines.append(f"- [{p.name}]({p.as_uri()})")
     else:
         lines.append("- *按需生成：对 AI 说「帮我生成本课考前一页纸公式卡」即可*")
 
     lines.extend(["", "### 4. 外部补充资料投递箱（`extra_materials/`）"])
     if extra_files:
         for p in extra_files:
-            lines.append(f"- [{p.name}](file://{p})")
+            lines.append(f"- [{p.name}]({p.as_uri()})")
     else:
         lines.append("- *目前为空：可随时拖入微信群考前通知截图、往年真题 PDF 或电子教材，然后让 AI「融合 extra_materials 新资料」*")
 

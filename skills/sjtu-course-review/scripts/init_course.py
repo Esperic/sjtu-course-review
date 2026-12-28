@@ -195,7 +195,7 @@ def cmd_sync(args: argparse.Namespace) -> None:
     ly.ensure_dirs()
 
     cfg = load_json(ly.config_path, {}) or {}
-    state = load_json(ly.state_path, {}) or {}
+    state = ly.load_index(ly.state_path, {}) or {}
     state.setdefault("downloaded_files", {})
     state.setdefault("exported_videos", {})
     state.setdefault("alerts", [])
@@ -355,7 +355,7 @@ def cmd_sync(args: argparse.Namespace) -> None:
     state["alerts"] = alerts
     state["last_sync_at"] = dt.datetime.now().isoformat()
     save_json_atomic(ly.config_path, cfg)
-    save_json_atomic(ly.state_path, state)
+    ly.save_index(ly.state_path, state)
     render_dashboard(ly.root)
 
     # 3. Print concise 0-Token Volume & Effort Estimate Card

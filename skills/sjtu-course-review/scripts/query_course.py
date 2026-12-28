@@ -111,7 +111,7 @@ def main() -> None:
     print(f"Found {len(hits)} hit(s) across {len(files)} file(s) (scope={scope}):\n")
     for idx, h in enumerate(hits, 1):
         print(f"[{idx}] {h['name']}:L{h['line']} | hits={h['matches']}")
-        print(f"    file://{h['file']}#L{h['line']}")
+        print(f"    {Path(h['file']).resolve().as_uri()}#L{h['line']}")
         print(f"    {h['context']}\n")
 
 

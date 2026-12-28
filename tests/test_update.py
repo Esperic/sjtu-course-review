@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import tempfile
 import time
+import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,7 +30,7 @@ class UpdateTests(unittest.TestCase):
         scripts = Path("skills/sjtu-course-review/scripts")
         (self.src / scripts).mkdir(parents=True)
         (self.src / "bin").mkdir()
-        for name in [Path("bin/sjtu-review"), scripts / "update.py"]:
+        for name in [Path("bin/sjtu-review"), scripts / "update.py", scripts / "_platform.py"]:
             shutil.copy(ROOT / name, self.src / name)
         check = self.src / scripts / "preflight.py"
         check.write_text("print('old')\n")
@@ -37,7 +38,10 @@ class UpdateTests(unittest.TestCase):
         self.git(self.src, "commit", "-m", "initial")
         self.git(self.src, "config", "--global", f"url.{self.src.as_uri()}.insteadOf", PUBLIC)
         self.git(self.home, "clone", "--depth=1", PUBLIC, str(self.local))
-        self.cli.symlink_to(self.local / "bin/sjtu-review")
+        if os.name == "nt":
+            self.cli = self.local / "bin/sjtu-review"
+        else:
+            self.cli.symlink_to(self.local / "bin/sjtu-review")
         check.write_text("import sys\nassert sys.argv[1:] == ['--offline']\nprint('new dependency check')\n")
         self.git(self.src, "commit", "-am", "new dependencies")
 
@@ -46,8 +50,8 @@ class UpdateTests(unittest.TestCase):
                               check=True, text=True).stdout.strip()
 
     def call(self, *args, ok=True):
-        proc = subprocess.run([str(self.cli), *args], env=self.env, cwd=self.home,
-                              capture_output=True, text=True, timeout=10)
+        proc = subprocess.run([sys.executable, str(self.cli), *args], env=self.env, cwd=self.home,
+                              capture_output=True, encoding="utf-8", timeout=10)
         self.assertEqual(proc.returncode == 0, ok, proc.stderr)
         return proc
 

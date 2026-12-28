@@ -53,7 +53,7 @@ def grab_frame(ffmpeg: str, url: str, sec: int, out_path: Path) -> bool:
     ]
     for _ in range(2):
         try:
-            res = subprocess.run(cmd, capture_output=True, text=True, timeout=25)
+            res = subprocess.run(cmd, capture_output=True, timeout=25)
             if res.returncode == 0 and out_path.exists() and out_path.stat().st_size > 1000:
                 return True
         except subprocess.TimeoutExpired:
@@ -340,6 +340,7 @@ def capture_boards_auto_tracking(
             return None
         with Image.open(fp) as raw:
             im = raw.convert("RGB")
+        with im:
             lw, rw, tc = crop_frac(im, left_w_roi), crop_frac(im, right_w_roi), crop_frac(im, top_roi)
             ml = ImageStat.Stat(lw.convert("L")).mean[0]
             mr = ImageStat.Stat(rw.convert("L")).mean[0]
@@ -482,7 +483,9 @@ def cosine_sim(a: list[float], b: list[float]) -> float:
 def build_ppt_fingerprint_index(ly: CourseLayout) -> list[dict]:
     """Load or build cached fingerprints for all rendered Canvas slide _pages/*.png."""
     cache_fp = ly.alignment_dir / "ppt_fingerprints.json"
-    pdf_index = load_json(ly.ppt_sheets_dir / "pdf_index.json", []) or []
+    from cache import restore
+    restore(ly)
+    pdf_index = ly.load_index(ly.ppt_sheets_dir / "pdf_index.json", []) or []
 
     # Discover slide dirs either from pdf_index.json or directly from ppt_sheets/*/_pages
     tag_dirs: list[tuple[str, Path]] = []
@@ -505,12 +508,18 @@ def build_ppt_fingerprint_index(ly: CourseLayout) -> list[dict]:
     entries = []
     dirty = False
     for tag, pdir in tag_dirs:
+        recorded = load_json(pdir.parent / "rendered.json", {}).get("files", {})
         for pf in sorted(pdir.glob("*.png")):
             m = re.search(r"(\d+)\.png$", pf.name)
             if not m:
                 continue
             pno = int(m.group(1))
             key = f"{tag}:{pno}"
+            if recorded:
+                signature = recorded.get("_pages/" + pf.name)
+                if not signature:
+                    continue
+                key += ":" + signature[:16]
             vec = cached.get(key)
             if vec is None:
                 with Image.open(pf) as im:
@@ -634,9 +643,10 @@ def align_and_capture_view5(
                 continue
             if extra_kept:
                 with Image.open(extra_kept[-1][1]) as a, Image.open(fp) as b:
-                    if img_luma_diff(a, b) < 4.5:
-                        fp.unlink(missing_ok=True)
-                        continue
+                    duplicate = img_luma_diff(a, b) < 4.5
+                if duplicate:
+                    fp.unlink(missing_ok=True)
+                    continue
             extra_kept.append((item["sec"], fp))
 
     for s in samples:
@@ -711,10 +721,10 @@ def align_and_capture_view5(
 def cmd_probe(args: argparse.Namespace) -> None:
     ffmpeg = find_ffmpeg()
     if not ffmpeg:
-        sys.exit("ERROR: ffmpeg / imageio-ffmpeg not found. Install via: pip install --user imageio-ffmpeg")
+        sys.exit("ERROR: ffmpeg / imageio-ffmpeg not found. Run sjtu-review preflight --repair")
     ly = CourseLayout(args.course_dir)
     ly.ensure_dirs()
-    weeks = load_json(ly.weeks_index_path, {}) or {}
+    weeks = ly.load_index(ly.weeks_index_path, {}) or {}
     vid = args.video_id
     if not vid:
         # Pick the middle period of the latest week
@@ -769,11 +779,11 @@ def cmd_probe(args: argparse.Namespace) -> None:
 def cmd_capture(args: argparse.Namespace) -> None:
     ffmpeg = find_ffmpeg()
     if not ffmpeg:
-        sys.exit("ERROR: ffmpeg / imageio-ffmpeg not found. Install via: pip install --user imageio-ffmpeg")
+        sys.exit("ERROR: ffmpeg / imageio-ffmpeg not found. Run sjtu-review preflight --repair")
     ly = CourseLayout(args.course_dir)
     ly.ensure_dirs()
     cfg = load_json(ly.config_path, {}) or {}
-    weeks = load_json(ly.weeks_index_path, {}) or {}
+    weeks = ly.load_index(ly.weeks_index_path, {}) or {}
     if not weeks:
         sys.exit("ERROR: weeks_index.json not found. Run preprocess_course.py first.")
 
@@ -786,8 +796,8 @@ def cmd_capture(args: argparse.Namespace) -> None:
         print(f"[Step 2] View-5 PPT auto-alignment ON ({len(ppt_index)} slide pages indexed)", flush=True)
 
     target_dates = args.dates if args.dates else sorted(weeks.keys())
-    boards_manifest = load_json(ly.frames_dir / "boards_manifest.json", {}) or {}
-    extra_manifest = load_json(ly.frames_dir / "extra_slides_manifest.json", {}) or {}
+    boards_manifest = ly.load_index(ly.frames_dir / "boards_manifest.json", {}) or {}
+    extra_manifest = ly.load_index(ly.frames_dir / "extra_slides_manifest.json", {}) or {}
     align_all = load_json(ly.alignment_dir / "period_ppt_timeline.json", {}) or {}
 
     for dt_str in target_dates:
@@ -807,7 +817,7 @@ def cmd_capture(args: argparse.Namespace) -> None:
 
             if not need_board and not need_align:
                 if b_meta.exists():
-                    week_boards.extend(load_json(b_meta, []) or [])
+                    week_boards.extend(ly.load_index(b_meta, []) or [])
                 print(f"  SKIP {key} (cached)", flush=True)
                 continue
 
@@ -819,13 +829,13 @@ def cmd_capture(args: argparse.Namespace) -> None:
                         bs = capture_boards_auto_tracking(ffmpeg, u1, d1, vid, dt_str, period, out_dir, profile)
                     else:
                         bs = capture_boards_fixed(ffmpeg, u1, d1, vid, dt_str, period, out_dir, profile)
-                    save_json_atomic(b_meta, bs)
+                    ly.save_index(b_meta, bs)
                     week_boards.extend(bs)
                     print(f"  BOARD {key} ({vid}): {len(bs)} kept", flush=True)
                 else:
-                    save_json_atomic(b_meta, [])
+                    ly.save_index(b_meta, [])
             elif b_meta.exists():
-                week_boards.extend(load_json(b_meta, []) or [])
+                week_boards.extend(ly.load_index(b_meta, []) or [])
 
             if need_align:
                 v5_key = 5 if 5 in streams else None
@@ -852,8 +862,8 @@ def cmd_capture(args: argparse.Namespace) -> None:
 
         week_boards.sort(key=lambda x: (x["period"], x["sec"]))
         boards_manifest[dt_str] = week_boards
-        save_json_atomic(ly.frames_dir / "boards_manifest.json", boards_manifest)
-        save_json_atomic(ly.frames_dir / "extra_slides_manifest.json", extra_manifest)
+        ly.save_index(ly.frames_dir / "boards_manifest.json", boards_manifest)
+        ly.save_index(ly.frames_dir / "extra_slides_manifest.json", extra_manifest)
         save_json_atomic(ly.alignment_dir / "period_ppt_timeline.json", align_all)
 
     render_dashboard(ly.root)

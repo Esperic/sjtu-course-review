@@ -10,13 +10,7 @@
 无论完整学期还是**单章试用**，动笔前先运行章节打包与 PPT 知识骨架扫描：
 
 ```bash
-sjtu-review audit slice-chapter \
-  --course-dir "<COURSE_DIR>" \
-  --chapter "Ch01" \
-  --periods "2026-09-22_p11,2026-09-22_p12,2026-09-22_p13" \
-  --ppt-tags "lec01_prob_basics1,lec02_prob_basics2" \
-  --assignments "Assignment1" \
-  [--is-first-chapter]
+sjtu-review audit slice-chapter --course-dir "<COURSE_DIR>" --chapter "Ch01" --periods "2026-09-22_p11,2026-09-22_p12,2026-09-22_p13" --ppt-tags "lec01_prob_basics1,lec02_prob_basics2" --assignments "Assignment1" [--is-first-chapter]
 ```
 
 **双轨阅读输入（确保绝对零漏点）**：
@@ -80,7 +74,7 @@ sjtu-review audit slice-chapter \
 
 ## 3. Step 5.3 — 高清配图裁切（`crop_figure.py`）与 Python 数学验算
 
-- **精准裁图**：凡纯文字难以直观表达的核心概念示意图、物理/几何模型、电路/方框图、分布曲线或例题题干图，从 `_pages/`、课本或 DOCX 提取原图用 `sjtu-review crop --spec <plan.json> --verify-sheet /tmp/verify_chXX.png` 裁切（自动白边裁剪 + 透明 PNG 白底保护），看 1 次验证拼图确认无切字后删除临时图。
+- **精准裁图**：凡纯文字难以直观表达的核心概念示意图、物理/几何模型、电路/方框图、分布曲线或例题题干图，从 `_pages/`、课本或 DOCX 提取原图用 `sjtu-review crop --spec <plan.json> --verify-sheet "<COURSE_DIR>/_cache/verify_chXX.png"` 裁切（自动白边裁剪 + 透明 PNG 白底保护），看 1 次验证拼图确认无切字后删除临时图。
 - **嵌入语法**（兼容 GitHub Markdown 与 `build_chapter_pdf.py`）：
   ```html
   <p align="center">
@@ -102,19 +96,15 @@ sjtu-review audit slice-chapter \
    - **二次改写或调整风格后**，即使清单已勾选，仍须对照 `ChXX_checklist.md` 与全局考纲的「考试口径 / 做题捷径 / 勘误表」逐条复核 4 类刚性保留信号（`【考试要点】`/`【易错防坑】`/`【解题捷径】`/`【原课件勘误】`），确保零遗漏、未稀释。
 2. **讲义结构与美学硬门禁（所有模式必跑，含单章试用！）**：
    ```bash
-   sjtu-review audit check-handout \
-     "<COURSE_DIR>/02_终极复习讲义/ChXX_<章名>_终极复习讲义.md" \
-     --periods-count <本章覆盖节数> [--is-first-chapter]
+   sjtu-review audit check-handout "<COURSE_DIR>/02_终极复习讲义/ChXX_<章名>_终极复习讲义.md" --periods-count <本章覆盖节数> [--is-first-chapter]
    ```
    凡报 `errors`（体量过薄、首章缺总纲、缺图、未闭合 `$$`）必须修完重测；认真处理所有 `warnings`（黑底图报警 `mean_lum < 105`、垃圾桶章节、缺 `#### 例 N`）。
 3. **编译淡雅双色学院风 PDF**（完全离线）：
    ```bash
-   sjtu-review pdf \
-     "<COURSE_DIR>/02_终极复习讲义/ChXX_<章名>_终极复习讲义.md" \
-     --preview-dir "/tmp/chXX_preview"
+   sjtu-review pdf "<COURSE_DIR>/02_终极复习讲义/ChXX_<章名>_终极复习讲义.md" --preview-dir "<COURSE_DIR>/_cache/chXX_preview"
    ```
    - **排版防雷与零溢出**：正文严禁使用中文字体缺失的 Emoji/星标（如 `🔴🟢⚠️★☆`，一律改用纯中文标签如 `【红·必考】`、`高/极高`），花体字母用 `\mathcal` 而非 `\mathscr`；修复所有 `Overfull \hbox >= 8pt`（长公式用 `\begin{aligned}...\end{aligned}` 换行，宽表格精简列内长分式或允许长记号断行，表格内范数/条件竖线用 `\lvert`/`\rvert`/`\mid` 替代裸 `|`）；有序列表项内避免在嵌套无序子列表后再接无标号续行段，防止编号重置。
-   - **仅做 1 轮** 3×2 预览抽查（`/tmp/chXX_preview/sheet_*.png`），核查孤立标题、列表编号连贯性、图表跨页撕裂与裁切后删除 `/tmp/chXX_preview/`。
+   - **仅做 1 轮** 3×2 预览抽查（`<COURSE_DIR>/_cache/chXX_preview/sheet_*.png`），核查孤立标题、列表编号连贯性、图表跨页撕裂与裁切后删除 `<COURSE_DIR>/_cache/chXX_preview/`。
 4. **刷新总览**：运行 `sjtu-review audit refresh-dashboard --course-dir "<COURSE_DIR>"`，只向主对话返回 5–8 行简短交付回执（MD/PDF 路径、页数、例题与配图数、验算与勘误数）。
 
 ---
@@ -124,9 +114,6 @@ sjtu-review audit slice-chapter \
 只汇总各章「考前 5 分钟速查卡」与全局考纲高频公式、适用条件和死穴（无需重读字幕或底稿），写入 `03_考前速查与一页纸/<课程代码>_考前一页纸速查卡.md` 后编译：
 
 ```bash
-sjtu-review pdf \
-  "<COURSE_DIR>/03_考前速查与一页纸/<课程代码>_考前一页纸速查卡.md" \
-  --cheatsheet --cols 2 \
-  --preview-dir "/tmp/cheatsheet_preview"
+sjtu-review pdf "<COURSE_DIR>/03_考前速查与一页纸/<课程代码>_考前一页纸速查卡.md" --cheatsheet --cols 2 --preview-dir "<COURSE_DIR>/_cache/cheatsheet_preview"
 ```
 （公式极密集课程可用 `--cols 3`，确认整洁排在 1–2 页 A4 横向正反面内。）

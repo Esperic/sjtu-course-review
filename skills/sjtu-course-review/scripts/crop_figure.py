@@ -6,7 +6,7 @@ Fixes two recurring PIL pitfalls permanently:
      so diagrams NEVER turn into black boxes!
 
 Usage:
-  python3 crop_figure.py --spec crop_plan.json [--verify-sheet /tmp/verify_chXX.png]
+  sjtu-review crop --spec crop_plan.json [--verify-sheet verify_chXX.png]
 
 Spec JSON format (list of objects):
 [
@@ -52,7 +52,7 @@ def main() -> None:
     ap.add_argument("--verify-sheet", help="Optional path to save a combined visual verification sheet")
     args = ap.parse_args()
 
-    items = json.loads(Path(args.spec).read_text(encoding="utf-8"))
+    items = json.loads(Path(args.spec).read_text(encoding="utf-8-sig"))
     cropped_list: list[tuple[str, Image.Image]] = []
 
     for it in items:

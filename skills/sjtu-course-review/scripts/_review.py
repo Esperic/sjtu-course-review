@@ -149,7 +149,7 @@ def inspect_period(ly, key, v, boards, alignment, extras):
     elif v.get("digest") and v["digest"] not in text.split("## ", 1)[0]:
         issues.append("底稿未核对本版字幕摘要值")
     if meta and Path(v.get("cleanedPath", "")).is_file() and v.get("digest"):
-        if fingerprint(Path(v.get("cleanedPath", "")).read_bytes()) != v["digest"]:
+        if not same_text(Path(v["cleanedPath"]), v["digest"]):
             issues.append("清洗字幕变化，请重新 preprocess")
     if meta:
         expected = {p["id"] for p in meta if not p.get("noise")}
@@ -223,7 +223,7 @@ def inspect_period(ly, key, v, boards, alignment, extras):
 
 def inventory(ly: CourseLayout, dates=None):
     """Compare independent inventories. Never equate absent index entries with success."""
-    weeks = load_json(ly.weeks_index_path, {}) or {}
+    weeks = ly.load_index(ly.weeks_index_path, {}) or {}
     vids = {}
     for date, items in weeks.items():
         if not dates or date in dates:
@@ -254,7 +254,7 @@ def inventory(ly: CourseLayout, dates=None):
     for v in entries:
         if v.get("rawName"):
             raw = ly.raw_transcripts / v["rawName"]
-            if raw.is_file() and fingerprint(raw.read_bytes()) != v.get("rawDigest"):
+            if raw.is_file() and not same_text(raw, v.get("rawDigest")):
                 problems.append("字幕已变更 " + period_key(v))
     for v in load_json(ly.canvas_meta / "classroom_videos.json", []) or []:
         if (not dates or str(v.get("start"))[:10] in dates) and str(v["id"]) not in raw_ids:
@@ -265,17 +265,24 @@ def inventory(ly: CourseLayout, dates=None):
     return entries, problems
 
 
+def same_text(path, digest):
+    data = path.read_bytes()
+    lf = data.replace(b"\r\n", b"\n")
+    # Accept pre-migration byte digests as well as normalized text.
+    return any(fingerprint(version) == digest for version in (data, lf, lf.replace(b"\n", b"\r\n")))
+
+
 def fingerprint(data):
     return hashlib.sha256(data).hexdigest()[:12]
 
 
 def coverage(ly, dates=None):
     entries, problems = inventory(ly, dates)
-    boards = load_json(ly.frames_dir / "boards_manifest.json", {}) or {}
+    boards = ly.load_index(ly.frames_dir / "boards_manifest.json", {}) or {}
     if not boards and (ly.frames_dir / "weeks_1_10" / "boards_manifest.json").is_file():
-        boards = load_json(ly.frames_dir / "weeks_1_10" / "boards_manifest.json", {}) or {}
+        boards = ly.load_index(ly.frames_dir / "weeks_1_10" / "boards_manifest.json", {}) or {}
     align = load_json(ly.alignment_dir / "period_ppt_timeline.json", {}) or {}
-    extras = load_json(ly.frames_dir / "extra_slides_manifest.json", {}) or {}
+    extras = ly.load_index(ly.frames_dir / "extra_slides_manifest.json", {}) or {}
     report = dict(checked=0, passed=0, needs_patch=[], missing_notes=[], inventory_issues=problems,
                   candidates=0, reviewed=0)
     for v in entries:

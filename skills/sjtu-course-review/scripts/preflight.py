@@ -16,6 +16,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _platform import windows_fonts
 from _common import (  # noqa: E402
     CourseLayout,
     GLOBAL_PREFS_PATH,
@@ -31,12 +32,12 @@ from _common import (  # noqa: E402
 def check_cjk_fonts() -> list[str]:
     fc = shutil.which("fc-list")
     if not fc:
-        return []
+        return sorted(windows_fonts())
     try:
-        out = subprocess.check_output([fc, ":lang=zh", "family"], text=True, timeout=10)
+        out = subprocess.check_output([fc, ":lang=zh", "family"], encoding="utf-8", errors="replace", timeout=10)
     except Exception:
-        return []
-    found = set()
+        return sorted(windows_fonts())
+    found = windows_fonts()
     for line in out.splitlines():
         for fam in line.split(","):
             f = fam.strip()
@@ -50,7 +51,7 @@ def check_cjk_fonts() -> list[str]:
         "Source Han Serif SC",
         "Songti SC",
         "PingFang SC",
-        "FandolSong",
+        "SimSun", "Microsoft YaHei", "FandolSong",
     ]
     return [f for f in preferred if f in found]
 
@@ -66,7 +67,7 @@ def tex_inventory() -> tuple[list[str] | None, bool]:
     required.add("article.cls")
     try:
         proc = subprocess.run(["kpsewhich", *sorted(required), "FandolSong-Regular.otf"],
-                              capture_output=True, text=True, timeout=15)
+                              capture_output=True, encoding="utf-8", errors="replace", timeout=15)
     except (OSError, subprocess.TimeoutExpired):
         return None, False
     found = {Path(p).name for p in proc.stdout.splitlines()}
@@ -77,7 +78,7 @@ def test_pdf_build() -> str | None:
     """Run the actual chapter compiler, using only disposable files."""
     with tempfile.TemporaryDirectory(prefix="sjtu_pdf_test_") as tmp:
         folder = Path(tmp)
-        md = folder / "test.md"
+        md = folder / "测试 讲义.md"
         md.write_text(r"""# 课程复习测试
 
 ## 公式与表格
@@ -88,33 +89,53 @@ $$\int_0^1 x^2\,dx=\frac{1}{3}$$
 | --- | --- |
 | 中文测试 | 通过 |
 
-![示意图](sample.png)
+1. 第一项
+   $$x^2=1$$
+   公式说明
+2. 第二项
+
+> [!TIP]
+> 提示与公式 $a+b$。
+
+```mermaid
+flowchart LR
+A["输入"] --> B["输出"]
+```
+
+![示意图](样图 #1.png)
 """, encoding="utf-8")
         # Tiny two-colour RGB strip. PDF compilation itself does not require Pillow.
-        (folder / "sample.png").write_bytes(base64.b64decode(
+        (folder / "样图 #1.png").write_bytes(base64.b64decode(
             "iVBORw0KGgoAAAANSUhEUgAAACAAAAACCAIAAAC2fEmeAAAAFElEQVR4nGOQ866iKWIwTeyiKQIA3nxAYde24V8AAAAASUVORK5CYII="))
         compiler = Path(__file__).with_name("build_chapter_pdf.py").resolve()
         try:
-            proc = subprocess.run([sys.executable, "-B", str(compiler), str(md)],
+            pdf = md.with_suffix(".pdf")
+            for extra in ([], ["--cheatsheet", "--cols", "2"]):
+                pdf.unlink(missing_ok=True)
+                proc = subprocess.run([sys.executable, "-B", str(compiler), str(md), *extra],
                                   cwd=tmp, env=dict(os.environ, TMPDIR=tmp),
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                  text=True, errors="replace", timeout=120)
-            pdf = md.with_suffix(".pdf")
-            if proc.returncode:
-                lines = proc.stdout.splitlines()
-                return next((s for s in lines if s.startswith("!")), " ".join(lines[-4:]))[:500] or "XeLaTeX failed"
-            if not pdf.exists() or not pdf.read_bytes().startswith(b"%PDF-"):
-                return "No valid PDF generated"
-            if shutil.which("pdftotext"):
-                text = subprocess.check_output(["pdftotext", str(pdf), "-"], timeout=15,
-                                               stderr=subprocess.STDOUT).decode("utf-8", "replace")
-                if "中文测试" not in "".join(text.split()):
-                    return "PDF Chinese table text could not be read back"
-            if shutil.which("pdfimages"):
-                listing = subprocess.check_output(["pdfimages", "-list", str(pdf)], timeout=15,
-                                                  stderr=subprocess.STDOUT)
-                if not re.search(rb"^\s*\d+\s+\d+\s+image\s", listing, re.M):
-                    return "PDF does not contain the test image"
+                                  encoding="utf-8", errors="replace", timeout=900 if os.getenv("SJTU_REVIEW_TEX_SETUP") else 120)
+                if proc.returncode:
+                    lines = proc.stdout.splitlines()
+                    return next((s for s in lines if s.startswith("!")), " ".join(lines[-4:]))[:500] or "XeLaTeX failed"
+                if not pdf.exists() or not pdf.read_bytes().startswith(b"%PDF-"):
+                    return "No valid PDF generated"
+                if shutil.which("pdftotext"):
+                    text = subprocess.check_output(["pdftotext", "-enc", "UTF-8", str(pdf), "-"], timeout=15,
+                                                   stderr=subprocess.STDOUT).decode("utf-8", "replace")
+                    if "中文测试" not in "".join(text.split()):
+                        return "PDF Chinese table text could not be read back"
+                if shutil.which("pdfimages"):
+                    listing = subprocess.check_output(["pdfimages", "-list", str(pdf)], timeout=15,
+                                                      stderr=subprocess.STDOUT)
+                    if not re.search(rb"^\s*\d+\s+\d+\s+image\s", listing, re.M):
+                        return "PDF does not contain the test image"
+                if shutil.which("pdftoppm"):
+                    subprocess.run(["pdftoppm", "-singlefile", "-png", "-r", "72", str(pdf),
+                                    str(folder / "preview")], check=True, capture_output=True, timeout=30)
+                    if not (folder / "preview.png").is_file():
+                        return "PDF preview failed"
         except (OSError, subprocess.SubprocessError) as exc:
             return str(exc)
     return None
@@ -156,7 +177,18 @@ def main() -> None:
     ap.add_argument("--workspace", help="Override workspace root to scan")
     ap.add_argument("--set-workspace", help="Save default workspace_root to global preferences")
     ap.add_argument("--test-pdf", action="store_true", help="Compile and validate a temporary Chinese handout")
+    ap.add_argument("--repair", action="store_true", help="Run the platform installer and retest dependencies")
     args = ap.parse_args()
+    if args.repair:
+        if args.offline or args.json or args.set_workspace:
+            ap.error("--repair cannot be combined with --offline, --json or --set-workspace")
+        scripts = Path(__file__).resolve().parents[3] / "scripts"
+        if os.name == "nt":
+            cmd = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+                   "-File", str(scripts / "install.ps1"), "-Repair"]
+        else:
+            cmd = ["bash", str(scripts / "install.sh"), "--local"]
+        raise SystemExit(subprocess.call(cmd))
 
     if args.set_workspace:
         save_global_prefs({"workspace_root": str(Path(args.set_workspace).expanduser().resolve())})
@@ -191,7 +223,7 @@ def main() -> None:
     ready = bool(xelatex_exe and cjk_fonts and missing == [])
     if args.test_pdf:
         error = test_pdf_build() if xelatex_exe else "xelatex missing"
-        ready = not error and not missing
+        ready = not error  # Successful template builds take precedence over inventory heuristics.
 
     deps = {
         "sjtu_canvas_cli": bool(sjtu_cmd),
@@ -201,6 +233,7 @@ def main() -> None:
         "auth_error": auth_err,
         "pdftotext": bool(shutil.which("pdftotext")),
         "pdftoppm": bool(shutil.which("pdftoppm")),
+        "pdfimages": bool(shutil.which("pdfimages")),
         "pillow": pil_ok,
         "ffmpeg": bool(ffmpeg_exe),
         "ffmpeg_path": ffmpeg_exe,
@@ -238,7 +271,7 @@ def main() -> None:
                 f"Auth Status    : Canvas={'OK' if deps['canvas_logged_in'] else 'NOT_LOGGED_IN'}, "
                 f"Classroom={'OK' if deps['classroom_logged_in'] else 'NOT_READY'}"
             )
-    print(f"PDF Tools      : pdftotext={'OK' if deps['pdftotext'] else 'MISSING'}, pdftoppm={'OK' if deps['pdftoppm'] else 'MISSING'}")
+    print(f"PDF Tools      : pdftotext={'OK' if deps['pdftotext'] else 'MISSING'}, pdftoppm={'OK' if deps['pdftoppm'] else 'MISSING'}, pdfimages={'OK' if deps['pdfimages'] else 'MISSING'}")
     print(f"Vision/Capture : Pillow={'OK' if deps['pillow'] else 'MISSING'}, ffmpeg={'OK' if deps['ffmpeg'] else 'MISSING'}")
     print(
         f"PDF Compiler   : xelatex={'OK' if deps['xelatex'] else 'MISSING'}, "
@@ -250,7 +283,7 @@ def main() -> None:
         print("PDF test       : " + ("OK (Chinese, formula, table, image)" if ready
                                      else "FAILED: " + (error or "missing TeX files")))
     if not ready:
-        print("  [Markdown] PDF unavailable or unverified. Run bash scripts/install.sh --local to retry.")
+        print("  [Markdown] PDF unavailable or unverified. Run sjtu-review preflight --repair to retry.")
     if args.test_pdf and not ready:
         sys.exit(2)
 

@@ -95,6 +95,21 @@ class Review(unittest.TestCase):
         self.note("2026-12-09", "本节无候选")
         self.assertIn("未核候选", str(coverage(self.ly)))
 
+    def test_moved_course_and_line_endings(self):
+        import shutil
+        self.complete()
+        with tempfile.TemporaryDirectory() as tmp:
+            moved = CourseLayout(Path(tmp) / "迁移 #1")
+            shutil.copytree(self.ly.root, moved.root)
+            self.assertNotIn(str(self.ly.root), str(load_json(moved.weeks_index_path)))
+            for folder in (moved.raw_transcripts, moved.cleaned_dir):
+                for path in folder.iterdir():
+                    if path.is_file():
+                        path.write_bytes(path.read_text(encoding="utf-8").replace("\n", "\r\n").encode())
+            self.assertTrue(coverage(moved)["ok"], coverage(moved))
+            next(moved.raw_transcripts.glob("*.txt")).write_bytes(b"changed")
+            self.assertFalse(coverage(moved)["ok"])
+
     def test_incremental(self):
         self.complete()
         self.assertTrue(coverage(self.ly)["ok"])

@@ -56,15 +56,17 @@ def is_text_garbled(txt: str) -> bool:
 
 
 def load_boards_manifest(ly: CourseLayout) -> dict:
-    boards = load_json(ly.frames_dir / "boards_manifest.json", {}) or {}
+    boards = ly.load_index(ly.frames_dir / "boards_manifest.json", {}) or {}
     if not boards and (ly.frames_dir / "weeks_1_10" / "boards_manifest.json").is_file():
-        boards = load_json(ly.frames_dir / "weeks_1_10" / "boards_manifest.json", {}) or {}
+        boards = ly.load_index(ly.frames_dir / "weeks_1_10" / "boards_manifest.json", {}) or {}
     return boards
 
 
 def discover_ppt_catalog(ly: CourseLayout) -> list[dict]:
     """Discover all non-textbook slide decks on disk (works for both new pdf_index.json and legacy folders)."""
-    pdf_index = load_json(ly.ppt_sheets_dir / "pdf_index.json", []) or []
+    from cache import restore
+    restore(ly)
+    pdf_index = ly.load_index(ly.ppt_sheets_dir / "pdf_index.json", []) or []
     catalog: list[dict] = []
     if pdf_index:
         for item in pdf_index:
@@ -74,7 +76,7 @@ def discover_ppt_catalog(ly: CourseLayout) -> list[dict]:
             txt_p = ly.canvas_text / (Path(item["name"]).stem + ".txt")
             sheets_dir = Path(item.get("sheets_dir") or (ly.ppt_sheets_dir / tag))
             mf_p = sheets_dir / "manifest.json"
-            sheets = load_json(mf_p, []) or []
+            sheets = ly.load_index(mf_p, []) or []
             catalog.append({
                 "tag": tag,
                 "name": item["name"],
@@ -94,7 +96,7 @@ def discover_ppt_catalog(ly: CourseLayout) -> list[dict]:
             if not d.is_dir():
                 continue
             mf_p = d / "manifest.json"
-            sheets = load_json(mf_p, []) or []
+            sheets = ly.load_index(mf_p, []) or []
             if not sheets:
                 pngs = sorted(p for p in d.glob("sheet_*.png"))
                 sheets = [{"sheet": str(p), "pages": [], "has_garbled": True} for p in pngs]
@@ -174,7 +176,7 @@ def cmd_build_period_bundle(args: argparse.Namespace) -> None:
             continue
         weeks.setdefault(v["date"], []).append(v)
     boards_all = load_boards_manifest(ly)
-    extra_all = load_json(ly.frames_dir / "extra_slides_manifest.json", {}) or {}
+    extra_all = ly.load_index(ly.frames_dir / "extra_slides_manifest.json", {}) or {}
     align_all = load_json(ly.alignment_dir / "period_ppt_timeline.json", {}) or {}
     catalog = discover_ppt_catalog(ly)
     cat_by_tag = {it["tag"]: it for it in catalog}
@@ -544,7 +546,7 @@ def cmd_check_chapter(args):
     require_coverage(ly)
     if not re.fullmatch(r"Ch\d{2,}", args.chapter):
         sys.exit("章节格式应为 Ch01")
-    manifest = load_json(ly.slices_dir / f"{args.chapter}_manifest.json", {})
+    manifest = ly.load_index(ly.slices_dir / f"{args.chapter}_manifest.json", {})
     if not manifest or "item_ids" not in manifest:
         sys.exit("请先运行 slice-chapter")
     current = build_index(ly)

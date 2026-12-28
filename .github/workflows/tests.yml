@@ -1,0 +1,75 @@
+name: Cross-platform checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+env:
+  PYTHONUTF8: "1"
+  SJTU_REVIEW_NO_UPDATE_CHECK: "1"
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install Pillow
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends poppler-utils texlive-xetex texlive-lang-chinese texlive-latex-extra texlive-pictures texlive-fonts-recommended fonts-noto-cjk
+          python bin/sjtu-review preflight --offline --test-pdf
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:SJTU_COURSE_REVIEW_HOME = Join-Path $env:RUNNER_TEMP 'poppler'
+          python -B -c "import sys; sys.path.insert(0,'scripts'); import windows_setup as w; w.poppler(dict(owned=[],paths=[]))"
+          Join-Path $env:SJTU_COURSE_REVIEW_HOME 'tools/poppler/Library/bin' >> $env:GITHUB_PATH
+      - run: python -B -m unittest discover -s tests -v
+  windows-full:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/test/windows-native')
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare WinGet on hosted Windows
+        run: |
+          if (-not (Get-Command winget.exe -ErrorAction SilentlyContinue)) {
+            Install-Module Microsoft.WinGet.Client -Scope CurrentUser -Force -Repository PSGallery
+            Repair-WinGetPackageManager -AllUsers
+          }
+          winget.exe --version
+      - name: Full install and offline verification without a student account
+        run: |
+          $timer = [Diagnostics.Stopwatch]::StartNew()
+          ./scripts/install.ps1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $root = "$HOME/.sjtu-course-review"
+          $bytes = (Get-ChildItem $root -Recurse -File | Measure-Object Length -Sum).Sum
+          Write-Host "Installation seconds $($timer.Elapsed.TotalSeconds), private MiB $($bytes / 1MB)"
+          if (([Environment]::GetEnvironmentVariable('Path','User') -split ';') -notcontains "$HOME\.sjtu-course-review\bin") { throw 'Missing user PATH entry' }
+          & "$root/bin/sjtu-review.cmd" preflight --offline --test-pdf
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "$root/bin/sjtu-canvas.cmd" --help
+      - name: Repair and check installed tools
+        run: |
+          & "$HOME/.sjtu-course-review/bin/sjtu-review.cmd" preflight --repair
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "$HOME/.sjtu-course-review/bin/sjtu-review.cmd" preflight --offline --json
+      - if: always()
+        run: |
+          ./scripts/uninstall.ps1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (Test-Path "$HOME/.sjtu-course-review/bin/sjtu-review.cmd") { throw 'Launcher left behind' }
+          if (([Environment]::GetEnvironmentVariable('Path','User') -split ';') -contains "$HOME\.sjtu-course-review\bin") { throw 'PATH entry left behind' }
