@@ -233,11 +233,19 @@ def python_packages(state):
 
 def poppler(state):
     def valid():
-        return all(usable(name + ".exe", "-v") for name in ("pdftotext", "pdftoppm", "pdfimages"))
+        for name in ("pdftotext", "pdftoppm", "pdfimages"):
+            exe = shutil.which(name + ".exe")
+            if not exe or "miktex" in exe.lower() or not usable(exe, "-v"):
+                return False
+        return True
+    if state.get("poppler"):
+        add_path(state, Path(state["poppler"]))
     if not valid():
         add_path(state, bundle(state, "poppler", POPPLER) / "Library/bin")
     if not valid():
         raise RuntimeError("Poppler 工具验证失败")
+    # MiKTeX supplies a second pdftotext that loses Unicode paths on Windows.
+    state["poppler"] = str(Path(shutil.which("pdftotext.exe")).parent)
 
 
 def canvas(state):

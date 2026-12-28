@@ -9,7 +9,10 @@ import sys
 home = Path(__file__).resolve().parents[1]
 state = json.loads((home / "install-state.json").read_text(encoding="utf-8"))
 os.environ["SJTU_COURSE_REVIEW_HOME"] = str(home)
-os.environ["PATH"] = os.pathsep.join([*reversed(state["paths"]), os.environ.get("PATH", "")])
+paths = list(reversed(state["paths"]))
+if state.get("poppler"):
+    paths.insert(0, state["poppler"])
+os.environ["PATH"] = os.pathsep.join([*dict.fromkeys(paths), os.environ.get("PATH", "")])
 if state.get("ffmpeg"):
     os.environ["SJTU_REVIEW_FFMPEG"] = state["ffmpeg"]
 if state.get("canvas"):
