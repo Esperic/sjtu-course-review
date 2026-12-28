@@ -49,7 +49,18 @@ def detect_font_blocks() -> tuple[str, str]:
         except Exception:
             pass
 
-    if "Noto Serif CJK SC" in zh_found and "Noto Sans CJK SC" in zh_found:
+    if os.name == "nt" and {"SimSun", "Microsoft YaHei"} <= windows_fonts():
+        # Server images often lack KaiTi/FangSong required by ctex's Windows
+        # preset. Load the installed TTCs directly, including on English hosts.
+        fonts = Path(os.environ["WINDIR"]) / "Fonts"
+        bold = "msyhbd.ttc" if (fonts / "msyhbd.ttc").is_file() else "msyh.ttc"
+        options = f"Path={{{fonts.as_posix()}/}},BoldFont={{{bold}}}"
+        cjk_block = (
+            f"\\setCJKmainfont[{options}]{{simsun.ttc}}\n"
+            f"\\setCJKsansfont[{options}]{{msyh.ttc}}\n"
+            f"\\setCJKmonofont[{options}]{{msyh.ttc}}\n"
+        )
+    elif "Noto Serif CJK SC" in zh_found and "Noto Sans CJK SC" in zh_found:
         italic = "AR PL KaitiM GB" if "AR PL KaitiM GB" in zh_found else "Noto Serif CJK SC"
         mono = "Noto Sans Mono CJK SC" if "Noto Sans Mono CJK SC" in zh_found else "Noto Sans CJK SC"
         cjk_block = (
@@ -63,11 +74,6 @@ def detect_font_blocks() -> tuple[str, str]:
     elif "Songti SC" in zh_found:
         sans = "PingFang SC" if "PingFang SC" in zh_found else "Heiti SC"
         cjk_block = f"\\setCJKmainfont{{Songti SC}}\n\\setCJKsansfont{{{sans}}}\n\\setCJKmonofont{{{sans}}}\n"
-    elif {"SimSun", "Microsoft YaHei"} <= zh_found:
-        cjk_block = (
-            "\\setCJKmainfont[BoldFont={Microsoft YaHei Bold}]{SimSun}\n"
-            "\\setCJKsansfont{Microsoft YaHei}\n\\setCJKmonofont{Microsoft YaHei}\n"
-        )
     elif "FandolSong" in zh_found and os.name != "nt":
         cjk_block = "\\setCJKmainfont{FandolSong}\n\\setCJKsansfont{FandolHei}\n\\setCJKmonofont{FandolFang}\n"
     else:
@@ -93,7 +99,9 @@ def detect_font_blocks() -> tuple[str, str]:
 def build_preamble(course_header: str, cheatsheet: bool = False, cols: int = 2) -> str:
     cjk_block, latin_block = detect_font_blocks()
     # On non-Chinese Windows installations ctex's OS default expects missing system fonts.
-    fontset = ",fontset=fandol" if os.name == "nt" and "SimSun" not in windows_fonts() else ""
+    fontset = ""
+    if os.name == "nt":
+        fontset = ",fontset=none" if {"SimSun", "Microsoft YaHei"} <= windows_fonts() else ",fontset=fandol"
     if cheatsheet:
         geom = r"\usepackage[a4paper,landscape,top=0.9cm,bottom=0.9cm,left=1.0cm,right=1.0cm,headheight=14pt]{geometry}"
         docclass = r"\documentclass[8pt,a4paper]{article}"

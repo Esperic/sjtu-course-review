@@ -59,9 +59,9 @@ def run(*cmd, cwd=None, timeout=900, capture=False):
         return result.stdout.strip()
 
 
-def usable(*cmd):
+def usable(*cmd, cwd=None):
     try:
-        run(*cmd, timeout=25)
+        run(*cmd, cwd=cwd, timeout=25)
         return True
     except (OSError, RuntimeError, subprocess.TimeoutExpired):
         return False
@@ -283,7 +283,7 @@ def tex(state):
         return
     # Install fonts explicitly before XeTeX tries to create a missing font metric.
     from _platform import windows_fonts
-    if "SimSun" not in windows_fonts() and not usable("kpsewhich.exe", "FandolSong-Regular.otf"):
+    if not {"SimSun", "Microsoft YaHei"} <= windows_fonts() and not usable("kpsewhich.exe", "FandolSong-Regular.otf"):
         run("miktex.exe", "packages", "install", "fandol", timeout=240)
     # Only the installer may opt into on-the-fly package installation.
     os.environ["SJTU_REVIEW_TEX_SETUP"] = "1"
