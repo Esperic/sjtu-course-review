@@ -598,8 +598,8 @@ def cmd_check_handout(args: argparse.Namespace) -> None:
             warnings.append(f"Junk-drawer section detected (`## {h2}`): integrate examples, theorems & tables directly into their logical knowledge modules!")
     if len(h2_list) >= 8 and size_bytes < 32000:
         warnings.append(f"Too many tiny ## sections ({len(h2_list)} sections in only {size_bytes/1024:.1f} KB -> ~{size_bytes/1024/len(h2_list):.1f} KB/section). Group into 3-6 coherent knowledge modules with progressive ### subsections!")
-    if not re.search(r"速查卡|5\s*分钟速查", "\n".join(h2_list)):
-        warnings.append("Missing end-of-chapter `考前 5 分钟速查卡与勘误溯源` section.")
+    if not re.search(r"速查卡|[35]\s*分钟速查", "\n".join(h2_list)):
+        warnings.append("Missing end-of-chapter `考前 3 分钟速查卡与勘误溯源` section.")
     if len(ex_headers) == 0:
         warnings.append("No `#### 例 N（...）` worked example headers found (PDF compiler renders `#### 例 N` with crisp textbook \\exheader rules!).")
 

@@ -320,6 +320,7 @@ $$
         self.assertFalse(bad_json["passed"])
         self.assertTrue(any("HANDOUT TOO THIN" in e for e in bad_json["errors"]))
         self.assertTrue(any("Dark/blackboard" in w for w in bad_json["warnings"]))
+        self.assertTrue(any("考前 3 分钟速查卡" in w for w in bad_json["warnings"]))
 
         good_md = self.ly.chapters_dir / "Ch01_good.md"
         good_body = "\n".join([
@@ -333,15 +334,16 @@ $$
             "#### 例 1（随机项求和）",
             "![](assets/light.png)",
             ("完整教材级推导、直觉讲解、例题分析与作业验算内容。" * 420),
-            "## 考前 5 分钟速查卡与勘误溯源",
-            "速查表内容。",
         ])
-        good_md.write_text(good_body, encoding="utf-8")
-        r_good = subprocess.run(
-            [sys.executable, str(ROOT / "bin/sjtu-review"), "audit", "check-handout", str(good_md), "--periods-count", "3", "--is-first-chapter"],
-            text=True, capture_output=True,
-        )
-        self.assertEqual(r_good.returncode, 0, r_good.stderr + r_good.stdout)
-        good_json = json.loads(r_good.stdout)
-        self.assertTrue(good_json["passed"])
-        self.assertEqual(good_json["warnings"], [])
+        for title in ("考前 3 分钟速查卡与勘误溯源", "考前 5 分钟速查卡与勘误溯源", "3 分钟速查", "5 分钟速查"):
+            with self.subTest(title=title):
+                good_md.write_text(f"{good_body}\n## {title}\n速查表内容。", encoding="utf-8")
+                r_good = subprocess.run(
+                    [sys.executable, str(ROOT / "bin/sjtu-review"), "audit", "check-handout",
+                     str(good_md), "--periods-count", "3", "--is-first-chapter"],
+                    text=True, capture_output=True,
+                )
+                self.assertEqual(r_good.returncode, 0, r_good.stderr + r_good.stdout)
+                good_json = json.loads(r_good.stdout)
+                self.assertTrue(good_json["passed"])
+                self.assertEqual(good_json["warnings"], [])
